@@ -26,7 +26,8 @@
 
   Tools: move (drag to pan, click something or its name to select it, drag a pin or note to move
   it), sketch, pin (put a wiki page on the map), note (a pencil note) and erase. People are pawns
-  with their portraits from the wiki: click a face to open the page, drag it to move the pin.
+  with their portraits from the wiki: click a face to open the page, drag it to move the pin. Those
+  in the same place stand together, as crowds.js has them, so that a crowd is tidy.
   Every change is saved at once through the server (/api/map/...); an erase can be undone for a
   few seconds from the note at the bottom of the map.
 
@@ -64,6 +65,8 @@
   const Gr = window.Ground;
   const Tr = window.Trim;
   const Paper = window.Paper;
+  const Crowds = window.Crowds;
+  const In = window.Interiors(window.Atlas.lib);
   const L = A.lib;
   const K = A.KINDS;
   const NS = 'http://www.w3.org/2000/svg';
@@ -83,19 +86,22 @@
     ['people', 'People and journeys'],
     ['events', 'Events and other pins'],
     ['borders', 'Borders, rivers and roads'],
+    ['lanes', 'Shipping lanes'],
+    ['under', 'What’s underground'],
     ['notes', 'Your pencil notes'],
     ['sketch', 'Your sketch lines']
   ];
-  const LAYER_DEFAULTS = { ground: true, countries: true, cities: true, people: true, events: true, borders: true, notes: true, sketch: false };
+  const LAYER_DEFAULTS = { ground: true, countries: true, cities: true, people: true, events: true, borders: true, lanes: true, under: false, notes: true, sketch: false };
   // Each person's pin and journey colour, chosen by their page id.
   const INKS = ['--t-red', '--t-blue', '--t-green', '--t-violet', '--t-orange', '--t-teal', '--t-rose', '--t-gilt'];
   // The map's index, by kind.
   const INDEX = [['country', 'Countries'], ['city', 'Cities'], ['town', 'Towns'], ['landmark', 'Landmarks'], ['region', 'Regions'], ['land', 'Lands'], ['terrain', 'Terrain'], ['forest', 'Forests'], ['marsh', 'Marshes'], ['lake', 'Lakes'],
-    ['mountains', 'Mountains'], ['river', 'Rivers'], ['road', 'Roads'], ['border', 'Borders'], ['pencil', 'Pencil sketches']];
+    ['mountains', 'Mountains'], ['river', 'Rivers'], ['waterway', 'Waterways'], ['shipping', 'Shipping lanes'], ['road', 'Roads'], ['tunnel', 'Tunnels'], ['border', 'Borders'], ['pencil', 'Pencil sketches']];
   // The kinds whose inking has chance in it, so "Another version" changes them.
   const REROLL = new Set(['land', 'lake', 'river', 'road', 'border', 'forest', 'marsh', 'mountains', 'town', 'city']);
   const SPACE_ICON = 'M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM3 15.5c-2 2.6 1.2 3.6 6.2 2.2M21 8.5c2-2.6-1.2-3.6-6.2-2.2';
   const SKY_ICON = 'M12 3l1.8 5.4H19l-4.4 3.2 1.7 5.4-4.3-3.3-4.3 3.3 1.7-5.4L5 8.4h5.2zM4 20h16';
+  const UNDER_ICON = 'M3 7h18M6.500 7l-2 3M12.500 7l-2 3M18.500 7l-2 3M7 21v-3a5 5 0 0 1 10 0v3M3 21h18';
   const FORMS = [
     ['globe', 'Globe', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-3 3-3 15 0 18M12 3c3 3 3 15 0 18'],
     ['flat', 'Flat earth', 'M2 10c0-2.2 4.5-4 10-4s10 1.8 10 4-4.5 4-10 4-10-1.8-10-4zM2 10v3c0 2.2 4.5 4 10 4s10-1.8 10-4v-3M7 16.5v3M12 17v4M17 16.5v3'],
@@ -115,6 +121,22 @@
   const MET = (ZM + ROUND) / 2; // (halfway there, the edges of a globe's map have met: ROLLED in space.js)
   const DEG = Math.PI / 180;
   const GRAIN = { light: [0.30, 0.22, 0.12, 0.20], dark: [0.93, 0.87, 0.74, 0.09] }; // the specks in the paper: their colour (as filters have it), and how strong they are at most
+  const OPENS = { house: [150, 235], great: [230, 360] }; // how many pixels across a building is when its roof starts to give way to its rooms, and when it's gone
+  // The outlines on a street map that are as wide as they're drawn on the ground, and the ways and walls with what's inside their edges (how wide each is in app.css).
+  const EDGED = [['plazaLine', 0.16], ['garden', 0.06], ['greatEdge', 0.17], ['greatInk', 0.07], ['tower', 0.08], ['fence', 0.17]], WAYS = [['laneIn', 0.36, 0.24], ['ustIn', 0.62, 0.46], ['canalIn', 0.95, 0.8], ['wallIn', 0.42, 0.28], ['bridgeIn', 0.24, 0.13]];
+  // (the paths scars.js fills, each with a class of its own, and one for how wide a wash it is)
+  const scarPaths = (keys) => keys.map((k) => { const wash = /^(snow|ash|bare|curse|fade)\d+$/.exec(k); return M.el['scar-' + k] = s('path', { class: 's-' + (wash ? wash[1] : k) }); });
+  // What's happened to a town: a picture for each (folk.js, MODS), on its card and beside its name on the map.
+  const MOD_ICON = {
+    war: 'M5 5l11.500 11.500M19 5L7.500 16.500M4.500 15l4.500 4.500M19.500 15L15 19.500M5.500 18.500L4 20M18.500 18.500L20 20', siege: 'M3 19h18M6 19l6-10 6 10M12 9V4l4 1.500-4 1.500M12 19v-4',
+    occupied: 'M7 21V3M7 4h11l-3 4 3 4H7', fire: 'M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 1-3 2-4 .500 1.500 1 2 2 2.500C11.500 9 10.500 6 12 3z', plague: 'M6 21V9.500a6 6 0 0 1 12 0V21zM12 9v8M9 12h6',
+    famine: 'M12 21V9M12 9c-3 0-4-2-4-4.500M12 13c3 0 4-2 4-4.500M12 17c-3 0-5-2-5-4.500M16 8.500c2 0 3 1 3 3', flood: 'M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 14c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0',
+    winter: 'M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500', refugees: 'M2.500 19h19M4 19l5-9 5 9M12.500 16.500L16 11l4.500 8M9 19v-3.500', boom: 'M4 18l5-6 4 3 7-9M15 6h5v5',
+    festival: 'M3 6c6 4 12 4 18 0M5.500 7.500l1 5.500 3-4M10.500 9l1.500 5.500L14.500 9M16.500 8.500l2 4.500 1.500-6', rebuilding: 'M5 21V4M19 21V4M5 9h14M5 15h14M5 15l14-6M3 21h18', abandoned: 'M4 21V11l4-4 2 3 2-5 8 6v10M10 21v-5h3v5M2.500 21h19', cursed: 'M3 12c5-6.500 13-6.500 18 0-5 6.500-13 6.500-18 0zM12 9v6'
+  };
+  const modIcon = (id) => s('svg', { viewBox: '0 0 24 24', class: 'mod-i', 'aria-hidden': 'true' }, s('path', { d: MOD_ICON[id], fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  // The same in a row, in a frame, to go under its dot on the world map.
+  const modsBadge = (ids) => s('svg', { class: 'tmods', viewBox: '0 0 ' + (ids.length * 15 + 5) + ' 18', width: ids.length * 15 + 5, height: 18, 'aria-hidden': 'true' }, s('rect', { x: 0.5, y: 0.5, width: ids.length * 15 + 4, height: 17, rx: 8.5 }), ids.map((id, i) => s('path', { d: MOD_ICON[id], class: window.Folk.isWoe(id) ? 'is-woe' : null, transform: 'translate(' + (3 + i * 15) + ' 2.2) scale(.57)' })));
   const EVENT_ICON = 'M8 1l6 7-6 7-6-7z';
   const OTHER_ICON = 'M4 4h8v8H4z';
   // A number for each street map atlas.js hands back, to tell when one has changed.
@@ -205,12 +227,12 @@
       t0: performance.now(), spaceSpots: [], hoverWorld: null, overName: false, others: null, colors: null, colorKey: '', dpr: 1, camKey: '', mode: '', starSky: null, ctx: null,
       cam: keep.get(sessionStorage, 'wpt-map-cam', A.HOME), box: { w: 940, h: 760 },
       tool: data.shapes.length ? 'move' : 'sketch', sel: null, pending: null, panel: null, armed: null,
-      year: null, span: null, layers: Object.assign({}, LAYER_DEFAULTS, keep.get(localStorage, 'wpt-map-layers', {})),
+      year: null, span: null, layers: Object.assign({}, LAYER_DEFAULTS, keep.get(localStorage, 'wpt-map-layers', {}), { under: false }), // (you never start out underground)
       cache: worked.cache, plans: worked.plans, W: null, vis: [], ruins: new Set(), mapLand: null, win: null, nations: [], gl: null, planKey: '',
       grounds: worked.grounds, painted: null, groundWait: 0, groundUrl: null, groundTurn: 0, peakEls: [], slopes: new WeakMap(), slopeKey: '',
       ptr: null, touches: new Map(), pinch: null, frame: 0, need: new Set(), flying: 0, toastTimer: 0, playing: 0, saveTimers: new Map(),
-      pinSpots: [], noteEls: new Map(), townEls: new Map(), markEls: new Map(), open: new Set(), here: null,
-      names: null, nameEls: new Map(), forms: new Map(), spans: new WeakMap(), ink: null, faces: null, ruler: document.createElement('canvas').getContext('2d'), tk: '', tEl: null, el: {}, observer: null, themes: null,
+      pinSpots: [], crowd: null, faceEls: new Map(), noteEls: new Map(), townEls: new Map(), markEls: new Map(), open: new Set(), here: null,
+      floor: 0, insides: new Map(), inNow: { key: '', list: [], here: null }, names: null, nameEls: new Map(), forms: new Map(), spans: new WeakMap(), ink: null, faces: null, ruler: document.createElement('canvas').getContext('2d'), tk: '', tEl: null, el: {}, observer: null, themes: null,
       seen: data.change || 0, checking: false, watch: 0
     };
     M.cam = clampCam(M.cam);
@@ -321,20 +343,33 @@
     el.gPeaks = s('g'),
     // A river's banks go under the lakes and the line of the coast, and stop at it; the water
     // in it goes over both, so its mouth is open.
-    el.gRivers = s('g', { 'clip-path': 'url(#atlas-ashore)' }, s('use', { href: '#atlas-rivers', class: 'm-riv' })),
+    el.gRivers = s('g', { 'clip-path': 'url(#atlas-ashore)' }, s('use', { href: '#atlas-rivers', class: 'm-riv' }), p('dug', { class: 'm-dug' }), pz('basin', { class: 'm-basin' })),
     p('lake', { class: 'm-lake' }), p('lakeRip', { class: 'm-lakerip' }),
     p('coast', { class: 'm-coast' }),
     el.gRiverIn = s('g', null, s('use', { href: '#atlas-rivers', class: 'm-rivin' })),
+    // (a waterway is water between two even banks however far off it's seen)
+    el.gDugIn = s('g', null, pz('basinIn', { class: 'm-basinin' }), p('dugIn', { class: 'm-dugin' }), p('lock', { class: 'm-lock' })),
+    el.gLanes = s('g', null, p('sealane', { class: 'm-sealane' })),
     // The edges of every road, street and lane, and of the open middle of town, go under all of their
     // middles, so that they open into each other where they meet.
     el.gPlan1 = s('g', null, pz('track', { class: 'm-trail' }), pz('grounds', { class: 'm-grounds' }), pz('canal', { class: 'm-canal' }), pz('canalIn', { class: 'm-canalin' }),
       pz('lane', { class: 'm-lane' }), pz('ust', { class: 'm-ust' }), pz('plazaLine', { class: 'm-plazaline' })),
+    el.gTunnels = s('g', null, p('tunnel', { class: 'm-tunnel' }), p('tunnelIn', { class: 'm-tunnelin' })),
     el.gRoads = s('g', null, p('road', { class: 'm-road' })),
     el.gPlanIn = s('g', null, pz('laneIn', { class: 'm-lanein' }), pz('ustIn', { class: 'm-ustin' })),
     el.gRoadIn = s('g', null, p('roadIn', { class: 'm-roadin' }), p('border', { class: 'm-border' })),
-    el.gPlan2 = s('g', null, pz('bridge', { class: 'm-bridge' }), pz('bridgeIn', { class: 'm-bridgein' }), pz('plaza', { class: 'm-plaza' }), pz('garden', { class: 'm-garden' }), pz('grove', { class: 'm-grove' }), pz('groveShade', { class: 'm-dusk' }), pz('house', { class: 'm-house' }), pz('houseShade', { class: 'm-dusk' }), p('roof', { class: 'm-roof' }),
+    el.gPlan2 = s('g', null, pz('bridge', { class: 'm-bridge' }), pz('bridgeIn', { class: 'm-bridgein' }), pz('plaza', { class: 'm-plaza' }), pz('garden', { class: 'm-garden' }), pz('grove', { class: 'm-grove' }), pz('groveShade', { class: 'm-dusk' }), el.gScarLow = s('g', { class: 'm-scars' }, scarPaths(A.SCARS.LOW)), pz('house', { class: 'm-house' }), pz('houseShade', { class: 'm-dusk' }), p('roof', { class: 'm-roof' }),
       pz('greatEdge', { class: 'm-greatedge' }), pz('great', { class: 'm-great' }), pz('greatShade', { class: 'm-dusk' }), pz('greatInk', { class: 'm-greatink' }), p('ward', { class: 'm-ward' }), p('ruin', { class: 'm-ruin' }), pz('fence', { class: 'm-fence' }), pz('wall', { class: 'm-wall' }), pz('wallIn', { class: 'm-wallin' }), pz('tower', { class: 'm-tower' })),
-    el.gGlyph = s('g', null, p('mark', { class: 'm-mark' }), p('home', { class: 'm-home' }), p('homeRuin', { class: 'm-home is-ruin' }), p('tuft', { class: 'm-tuft' }), el.gTrees = s('g')),
+    el.gScarTop = s('g', { class: 'm-scars' }, scarPaths(A.SCARS.TOP)), el.gIn = s('g', { class: 'm-in' }),
+    el.gGlyph = s('g', null, p('mark', { class: 'm-mark' }), p('home', { class: 'm-home' }), p('homeRuin', { class: 'm-home is-ruin' }), p('tuft', { class: 'm-tuft' }), el.gTrees = s('g'), p('ship', { class: 'm-ship' })),
+    p('below', { class: 'm-below' }),
+    // Underground: a sheet of the map's paper laid over it all, see-through, with what's down there
+    // drawn on it (drawUnder).
+    el.veil = s('rect', { class: 'm-veil', x: -5000, y: -5000, width: 12000, height: 12000, visibility: 'hidden' }),
+    el.gUnder = s('g', { visibility: 'hidden' }, A.PIPES.map((_, i) => p('pipe' + i, { class: 'm-pipe' })), p('sewer', { class: 'm-pipe' }), p('pass', { class: 'm-pass' }),
+      A.PIPES.map((_, i) => p('pipeIn' + i, { class: 'm-pipein' })), p('sewerIn', { class: 'm-pipein' }), p('passIn', { class: 'm-passin' }), p('flow', { class: 'm-flow' }), p('grate', { class: 'm-grate' }), p('fall', { class: 'm-fall' })),
+    el.gStairs = s('g', null, p('stair', { class: 'm-stair' }), p('step', { class: 'm-step' })),
+    p('mouth', { class: 'm-mouth' }),
     p('regionLine', { class: 'm-region' }),
     el.gSketch = s('g', null, p('sketch', { class: 'm-sketch' })),
     p('pencil', { class: 'm-pencil' }),
@@ -363,6 +398,7 @@
 
     el.words = h('div', { class: 'ov', 'aria-hidden': 'true' }, el.names = h('div', { class: 'ov' }));
     el.townLayer = h('div', { class: 'ov' });
+    el.crowd = h('div', { class: 'ov', 'aria-hidden': 'true' }, el.stands = h('div', { class: 'ov' }), el.faces = h('div', { class: 'ov' }));
     el.scale = h('div', { class: 'lb scale-text' });
     el.scaleBar = s('svg', { height: 12, class: 'scale-bar' }, el.scalePath = s('path'));
     // The map's tools (in space only moving and zooming are left; the sky has tools of its own).
@@ -382,15 +418,18 @@
       h('div', { class: 'tb-rule tb-map', 'aria-hidden': 'true' }),
       tb('tb-map', 'Out to space', SPACE_ICON, toSpace),
       tb('tb-map', 'Look up at the night sky', SKY_ICON, openSky),
+      el.underBtn = tb('tb-map', 'See what’s underground', UNDER_ICON, () => setUnder(!M.layers.under)),
       tb('tb-sky', 'Back to the map', BACK_ICON, closeSky));
+    el.underBtn.setAttribute('aria-pressed', 'false');
     el.canvas = h('canvas', { class: 'map-canvas', 'aria-hidden': 'true', hidden: true });
     el.probe = h('span', { class: 'map-probe', 'aria-hidden': 'true' });
     M.ctx = el.canvas.getContext('2d');
     el.crumbs = h('nav', { 'aria-label': 'Map level', class: 'panel crumbs' });
+    el.floors = h('div', { class: 'panel map-floors', role: 'group', 'aria-label': 'Which floor', hidden: true }, [1, 0, -1].map((n) => h('button', { type: 'button', 'data-floor': String(n), 'aria-pressed': 'false', onclick: () => { M.floor = Math.max(0, n); setUnder(n < 0); } }, In.FLOORS[n])));
     el.hint = h('div', { class: 'panel map-hint' });
     el.toast = h('div', { class: 'map-toast', role: 'status', hidden: true });
     el.box = h('div', { class: 'mapbox' },
-      el.svg, grain, el.words, el.townLayer, el.canvas, el.probe,
+      el.svg, grain, el.words, el.townLayer, el.crowd, el.canvas, el.probe,
       h('div', { class: 'map-plate', 'aria-hidden': 'true' }),
       h('div', { class: 'compass', 'aria-hidden': 'true' },
         s('svg', { width: 62, height: 78, viewBox: '0 0 62 78' },
@@ -398,7 +437,7 @@
           s('path', { d: 'M31 13v66M-2 46h66', class: 'thin' }), s('path', { d: 'M31 18l7 28-7-6-7 6z', class: 'solid' }),
           s('text', { x: 31, y: 11 }, 'N')),
         h('div', { class: 'scale' }, el.scale, el.scaleBar)),
-      el.tools, el.crumbs, el.hint, el.toast);
+      el.tools, el.crumbs, el.floors, el.hint, el.toast);
 
     el.side = h('aside', { class: 'atlas-side', 'aria-label': 'About the map' },
       el.layers = h('section', { 'aria-labelledby': 'layers-h' }),
@@ -551,7 +590,15 @@
     setD('marshWash', plain ? Tr.areas(W.marshes.flatMap(rings), w) : '');
     setD('lake', Tr.areas(W.lakes.map((g) => g.poly), w));
     setD('lakeRip', Tr.lines(W.lakes.map((g) => closed(g.rip)), w));
-    setD('river', Tr.areas(W.rivers.map((g) => g.poly), w));
+    const dug = W.rivers.filter((g) => g.dug), ends = dug.flatMap((g) => (g.dry || []).flatMap((on, i) => (on ? [line(endOf(g.pts, i, 1.9))] : [])));
+    setD('river', Tr.areas(W.rivers.filter((g) => !g.dug).map((g) => g.poly), w));
+    for (const key of ['dug', 'dugIn']) setD(key, Tr.lines(dug.map((g) => line(g.pts)), w));
+    for (const key of ['basin', 'basinIn']) setD(key, Tr.lines(ends, w));
+    // (a lock's gates are a chevron across it)
+    setD('lock', dug.flatMap((g) => g.locks).filter((o) => L.inBB(o.at, w.box, 2)).map(({ at: [x, y], way: [a, b] }) => { const r = A.WIDE / 2; return L.pathOf([[x - a * 0.35 - b * r, y - b * 0.35 + a * r], [x + a * 0.25, y + b * 0.25], [x - a * 0.35 + b * r, y - b * 0.35 - a * r]], false, w.f); }).join(''));
+    setD('sealane', Tr.dashed(W.lanes.flatMap((g) => g.parts.map(line)), w));
+    for (const key of ['tunnel', 'tunnelIn']) setD(key, Tr.dashed(W.tunnels.map((g) => line(g.pts)), w));
+    setD('below', Tr.dashed(W.passages.map((g) => line(g.pts)), w));
     const roads = Tr.dashed(W.roads.flatMap((g) => g.parts.map(line)), w);
     setD('road', roads); setD('roadIn', roads);
     setD('city', Tr.areas(W.towns.filter((tw) => tw.ring).map((tw) => tw.ring), angular));
@@ -566,6 +613,170 @@
       inland.setAttribute('d', Tr.lines(g.inland.map(line), w));
       front.setAttribute('d', Tr.dashed(g.front.map(line), w));
     }
+  }
+
+  // The last stretch of a line, so long, from its first end (0) or its other one (1).
+  function endOf(pts, end, long) {
+    const cum = L.cum(pts), all = cum[cum.length - 1] || 1, f = Math.min(1, long / all);
+    return end ? [L.along(pts, 1 - f)].concat(pts.filter((p, i) => cum[i] > all * (1 - f))) : pts.filter((p, i) => cum[i] < all * f).concat([L.along(pts, f)]);
+  }
+
+  // The mouths of the tunnels: a small dark arch each, about the same size on the screen on the whole
+  // map (it stands, as the mountains do), and as wide as the tunnel on the street maps (it's seen from above).
+  function drawMouths(z, k, t) {
+    const key = [Math.round(Math.log2(k) * 24), t > 0.5].join();
+    if (M.mouths && M.mouths.W === M.W && M.mouths.key === key) return;
+    M.mouths = { W: M.W, key };
+    const r = Math.max(4.6 * nameScale(z), 0.31 * k) / k, f = (v) => v.toFixed(3);
+    setD('mouth', M.W.tunnels.flatMap((g) => g.mouths).map(({ at: [x, y], way: [a, b] }) => (t > 0.5
+      ? 'M' + f(x - b * r) + ' ' + f(y + a * r) + 'A' + f(r) + ' ' + f(r) + ' 0 0 0 ' + f(x + b * r) + ' ' + f(y - a * r) + 'Z'
+      : 'M' + f(x - r) + ' ' + f(y + r * 0.7) + 'V' + f(y - r * 0.2) + 'A' + f(r) + ' ' + f(r) + ' 0 0 1 ' + f(x + r) + ' ' + f(y - r * 0.2) + 'V' + f(y + r * 0.7) + 'Z')).join(''));
+  }
+
+  // What's underground: the tunnels, and under the towns in view their sewers and what you've drawn
+  // there, on a see-through sheet over the map while you're looking at it (setUnder). While you
+  // aren't, what you drew there is only dashed, with the stairs down to it.
+  function drawUnder(plans, k, t) {
+    const el = M.el, W = M.W, low = M.layers.under, shown = (g, on) => g.setAttribute('visibility', on ? 'visible' : 'hidden'), before = low ? el.gUnder : el.gRoads;
+    if (el.gTunnels.nextSibling !== before) before.before(el.gTunnels);
+    el.gTunnels.classList.toggle('is-low', low);
+    shown(el.veil, low);
+    shown(el.gUnder, low && t > 0.01);
+    shown(el.gStairs, t > 0.01);
+    shown(el.below, !low && t > 0.01);
+    if (t < 0.01) return;
+    const all = plans.filter(([tw]) => low || W.passages.some((g) => g.sh.town === tw.id)).map(([tw]) => A.under(tw, W, M.plans)), key = low + '|' + all.map(planId).join();
+    if (M.underKey !== key) {
+      M.underKey = key;
+      const of = (part) => all.map((U) => U[part]).join('');
+      setD('stair', of(low ? 'stairD' : 'stairOutD'));
+      setD('step', of(low ? 'stepD' : 'stepOutD'));
+      A.PIPES.forEach((_, i) => { const d = low ? all.map((U) => U.pipes[i]).join('') : ''; setD('pipe' + i, d); setD('pipeIn' + i, d); });
+      for (const [part, ...keys] of [['sewerD', 'sewer', 'sewerIn'], ['passD', 'pass', 'passIn'], ['flowD', 'flow'], ['grateD', 'grate'], ['fallD', 'fall']]) for (const key of keys) setD(key, low ? of(part) : '');
+    }
+    for (const g of [el.gUnder, el.gStairs, el.below]) g.style.opacity = L.f2(t);
+    // (each as wide as it is, with its two walls a line each; from further off, only a line)
+    const wide = (name, w, least) => { el[name].style.strokeWidth = L.f2(Math.max(least, w * k + 1.8)) + 'px'; el[name === 'pass' ? 'passIn' : name.replace(/^([a-z]+)/, '$1In')].style.strokeWidth = L.f2(w * k < 1.1 ? 0 : w * k - 0.4) + 'px'; };
+    A.PIPES.forEach((w, i) => wide('pipe' + i, w, [0.9, 1.3, 1.8, 2.4][i]));
+    wide('sewer', 0.36, 1.8);
+    wide('pass', 0.3, 1.8);
+    el.pipe0.style.opacity = el.pipeIn0.style.opacity = L.f2(L.smooth(4, 9, 1.0 * k));
+    const near = L.smooth(12, 22, k);
+    for (const name of ['flow', 'grate']) { shown(el[name], low && near > 0.01); el[name].style.opacity = L.f2(near); }
+  }
+  // Every building of a town, as interiors.js has them: { key, type, at, w, d, ang, seed, sh (the shape,
+  // for one you drew, or named), given (you've only named it) }. What's in one goes by the place it
+  // stands, so it's always the same.
+  const buildingsOf = new WeakMap();
+  function buildingsIn(tw, P) {
+    let list = buildingsOf.get(P);
+    if (!list) {
+      const of = (o, type) => { const at = L.f2(o.at[0]) + ',' + L.f2(o.at[1]); return { spot: at, key: tw.id + ':' + at + ':' + type + (o.sh ? ':' + o.sh.id : ''), tw, type, at: o.at, w: o.w, d: o.d, ang: o.ang, seed: o.sh ? A.seedOf(o.sh) : L.hash(tw.id + '|' + at), place: tw.id + '|' + at, sh: o.sh || null, given: false, r: Math.hypot(o.w, o.d) / 2 }; };
+      list = P.builds.map((o) => of(o, o.type)).concat(P.homes.map((o) => of(o, 'house')));
+      buildingsOf.set(P, list);
+    }
+    if (list.W !== M.W) { list.W = M.W; nameThem(tw, list); }
+    return list;
+  }
+  // Which of them you've named. A great one is the one of its kind, wherever that is now; a house is the
+  // nearest one to where it was. lost: those with nothing standing there since the town was laid out again.
+  function nameThem(tw, list) {
+    for (const b of list) if (b.given) { b.sh = null; b.given = false; }
+    list.lost = [];
+    for (const sh of M.W.named) {
+      if (sh.town !== tw.id) continue;
+      const type = A.buildingOf(sh), c = L.centroid(sh.pts);
+      let best = null, far = type === 'house' ? 3 : Infinity;
+      for (const b of list) if (!b.sh && b.type === type) { const d = L.dist(c, b.at); if (d < far) { far = d; best = b; } }
+      if (best) { best.sh = sh; best.given = true; } else list.lost.push(sh);
+    }
+  }
+  // One as interiors.js needs it, with what you've said of it; what it goes by in the cache; a room's name.
+  const asBuilt = (b) => (b.sh ? Object.assign({}, b, { trade: b.sh.trade, seed: b.given ? (b.sh.ver ? L.hash(b.place + ':' + b.sh.ver) : b.seed) : A.seedOf(b.sh) }) : b);
+  const insideKey = (b) => b.key + (b.sh ? '|' + (b.sh.ver || 0) + (b.sh.trade || '') : '');
+  const roomName = (b, r) => (b.sh && b.sh.rooms && b.sh.rooms[r.key]) || r.name;
+  // One by its key, in view or not; and the one a shape is.
+  const buildingsAt = (id) => { const tw = M.W && M.W.towns.find((x) => x.id === id); return tw ? buildingsIn(tw, A.plan(tw, M.W, M.plans)) : []; };
+  const ownBy = (key) => buildingsAt(key.split(':')[0]).find((b) => b.key === key) || null;
+  const builtAs = (sh) => (sh.kind === 'building' && sh.town ? buildingsAt(sh.town).find((b) => b.sh && b.sh.id === sh.id) || null : null);
+  // The first thing you say of one of a town's own buildings is kept as a shape of yours that says which one it is.
+  async function keepOwn(b, changes) {
+    if (b.sh) { await save('shapes', b.sh.id, changes); return redraw('world', 'side'); }
+    if (b.keeping) return;
+    b.keeping = true;
+    try {
+      const r = await App.api('POST', '/api/map/shapes', Object.assign({ world: M.world, kind: 'building', level: 'city', town: b.tw.id, gen: b.tw.id, pts: A.round(L.rect(b.at, b.w, b.d, b.ang)), closed: true, mark: b.type, canon: false }, changes));
+      if (!M) return;
+      M.data.shapes.push(r.item);
+      if (M.sel && M.sel.list === 'own' && M.sel.id === b.key) M.sel = { list: 'shapes', id: r.item.id };
+      redraw('world', 'sel', 'side');
+    } catch (e) {
+      App.toast(e.message);
+    } finally { b.keeping = false; }
+  }
+  // (fallen: only the footings of its walls are left; wet: water stands on its floors)
+  const paintInside = (I, b, floor, state) => {
+    const p = (d, cls) => (d ? s('path', { d, class: cls, 'vector-effect': 'non-scaling-stroke' }) : null), floors = (o) => In.PARTS.map((m) => p(o[m], 'in-' + m));
+    // (on the ground floor, all of the building is wall but its rooms)
+    const solid = floor === 0 && b.type !== 'house' && b.type !== 'arena' ? A.standing(b.type, b, (n) => n.toFixed(4)).solid : '';
+    const all = (o) => In.PARTS.map((m) => o[m] || '').join('');
+    if (state === 'fallen') return s('g', { class: 'is-fallen' }, p(I.wallD + all(I.floorD) + I.doorD, 'in-wall'));
+    return s('g', null, p(solid + I.wallD, 'in-wall'), floors(I.floorD), p(I.grainD, 'in-grain'), p(I.roundWallD, 'in-wall'), floors(I.roundD), p(I.roundGrainD, 'in-grain'), p(I.doorD, 'in-stone'), state === 'wet' ? s('g', { class: 'in-flood' }, [all(I.floorD), all(I.roundD), I.doorD].map((d) => p(d, 'in-water'))) : null, p(I.windowD, 'in-window'), p(I.leafD, 'in-leaf'), Object.entries(I.setD).map(([m, d]) => p(d, 'in-set in-set-' + m)), p(I.lineD, 'in-line'));
+  };
+  // The rooms of the buildings that are big enough on the screen, on the floor you're looking at (the
+  // cellars, while you're looking underground): each over its roof, which gives way to it.
+  function drawInsides(plans, v, k) {
+    const el = M.el, low = M.layers.under, floor = low ? -1 : M.floor, before = low ? el.gStairs : el.veil, seen = new Set(), list = [];
+    if (el.gIn.nextSibling !== before) before.before(el.gIn);
+    if (k > 60) for (const [tw, P] of plans) if (!M.ruins.has(tw.id)) for (const b of buildingsIn(tw, P)) {
+      const px = Math.min(b.w, b.d) * k, [from, to] = OPENS[b.type === 'house' ? 'house' : 'great'];
+      if (px < from || Math.abs(b.at[0] - M.cam.x) > v.vw / 2 + b.r || Math.abs(b.at[1] - M.cam.y) > v.vh / 2 + b.r) continue;
+      const hurt = floor >= 0 && modsOf(tw).length ? A.scars(tw, M.W, M.plans, modsOf(tw)) : null, state = !hurt ? '' : hurt.down.has(b.spot) ? 'fallen' : floor === 0 && hurt.flooded && hurt.flooded(b.at) ? 'wet' : '', key = insideKey(b) + '|' + floor + state;
+      let g = M.insides.get(key);
+      if (!g) {
+        // (of one that's fallen there's nothing left upstairs, and on the ground floor only the rooms you've named are called anything)
+        let I = state === 'fallen' && floor > 0 ? null : In.inside(asBuilt(b), floor);
+        if (I && state === 'fallen') I = Object.assign({}, I, { rooms: I.rooms.filter((r) => b.sh && b.sh.rooms && b.sh.rooms[r.key]) });
+        M.insides.set(key, g = { b, I, state, el: I && paintInside(I, b, floor, state) });
+        if (g.el) el.gIn.append(g.el);
+      }
+      const op = L.smooth(from, to, px);
+      if (g.el) g.el.style.opacity = L.f2(op);
+      seen.add(key);
+      if (op > 0.5) list.push(g);
+    }
+    for (const [key, g] of M.insides) if (!seen.has(key)) { if (g.el) g.el.remove(); M.insides.delete(key); }
+    // (the one you're in is the one in the middle of the view)
+    const here = list.map((g) => ({ g, d: Math.hypot(g.b.at[0] - M.cam.x, g.b.at[1] - M.cam.y) - Math.min(g.b.w, g.b.d) / 2 })).filter((o) => o.d < v.vw * 0.12).sort((p, q) => p.d - q.d)[0];
+    M.inNow = { key: list.map((g) => insideKey(g.b) + g.state + (g.b.sh && g.b.sh.rooms ? JSON.stringify(g.b.sh.rooms) : '')).join() + '|' + floor, list, here: here ? here.g.b : null };
+    if (el.floors.hidden === list.length > 0) el.floors.hidden = !list.length;
+    for (const b of el.floors.children) b.setAttribute('aria-pressed', String(Number(b.dataset.floor) === floor));
+  }
+  const isNamed = (sh) => hasOwnName(sh) || !!(sh.page && M.pages.has(sh.page));
+  // What a building's called: your name for it, or what it is (a house, by who works there).
+  function buildingName(b) {
+    if (b.sh && isNamed(b.sh)) return nameOf(b.sh);
+    if (b.type !== 'house') return A.BUILDINGS[b.type].name;
+    const front = (In.layout(asBuilt(b)).get(0) || []).find((o) => In.TRADES.includes(o.kind));
+    return front ? In.ROOMS[front.kind].name : 'A house';
+  }
+  // The building at a point of a street map, if the map's close enough to tell; and into it, so that it fills the view.
+  function buildingAt(q) {
+    if (M.cam.z < 9 || !M.layers.cities) return null;
+    const k = M.box.w / view().vw;
+    for (const [tw, P] of plansIn(view(), 1)) { const b = buildingsIn(tw, P).find((o) => Math.min(o.w, o.d) * k > (o.type === 'house' ? 20 : 12) && L.dist(q, o.at) < o.r && L.inPoly(q, L.rect(o.at, o.w, o.d, o.ang))); if (b) return b; }
+    return null;
+  }
+  function flyInto(b) {
+    const v = view(), bb = L.bbox(L.rect(b.at, b.w, b.d, b.ang)), z = Math.min(1000 / ((bb[2] - bb[0]) * 1.35), 1000 * (v.vh / v.vw) / ((bb[3] - bb[1]) * 1.45));
+    flyTo({ x: b.at[0], y: b.at[1], z: L.clamp(z, 9, A.MAX_ZOOM) });
+  }
+  // Looks underground, or comes back up.
+  function setUnder(on) {
+    M.layers.under = on;
+    M.el.underBtn.setAttribute('aria-pressed', String(on));
+    M.el.box.classList.toggle('is-under', on);
+    redraw('side');
   }
 
   // The mountains, the furthest first, so that each stands in front of those behind it. They're
@@ -680,11 +891,12 @@
   // The dashed gilt outline round the selected shape.
   function drawSel() {
     const sh = M.sel && M.sel.list === 'shapes' ? M.vis.find((x) => x.id === M.sel.id) : null, closed = (pts) => ({ pts, closed: true });
+    const own = M.sel && M.W && (M.sel.list === 'own' ? ownBy(M.sel.id) : sh && A.isGiven(sh) ? builtAs(sh) : null);
     let lines = [], sharp = [];
-    if (sh && M.W) {
+    if (own) { const out = own.type === 'house' ? 0.08 : 0.24; sharp = [closed(L.rect(own.at, own.w + out, own.d + out, own.ang))]; } else if (sh && M.W) {
       const W = M.W, pick = (arr) => arr.find((g) => g.sh.id === sh.id);
       const area = pick(W.lands) || pick(W.lakes) || pick(W.forests) || pick(W.marshes) || pick(W.regions) || pick(W.countries) || pick(W.terrains) || pick(W.districts), stands = pick(W.buildings);
-      const runs = W.rivers.concat(W.roads, W.borders).filter((g) => g.sh.id === sh.id); // (a river can be in pieces)
+      const runs = W.rivers.concat(W.roads, W.tunnels, W.passages, W.borders, W.lanes.flatMap((g) => g.parts.map((pts) => ({ sh: g.sh, pts })))).filter((g) => g.sh.id === sh.id); // (a river can be in pieces)
       const mt = pick(W.mountains);
       if (M.fix && M.fix.id === sh.id) sharp = A.shownOf(W, sh);
       else if (area) lines = (area.rings || [area.poly]).map(closed);
@@ -719,13 +931,15 @@
   }
 
   // The way from one of someone's pins to their next: along the roads where the next pin says
-  // they go by road and the map has a road between the two, else straight across.
+  // they go by road and the map has a road between the two, over the water where it says they go by
+  // that and there's any, else straight across.
   function legPath(a, b) {
-    if ((b.route || 'road') !== 'road' || !M.W || !M.W.roads.length) return [a.at, b.at];
-    if (!M.net) M.net = A.roadNet(M.W);
-    const key = a.at.join(',') + '>' + b.at.join(',');
+    const by = b.route || 'road';
+    if (by === 'straight' || !M.W || (by === 'road' && !M.W.roads.length)) return [a.at, b.at];
+    if (by === 'road' && !M.net) M.net = A.roadNet(M.W);
+    const key = by + ':' + a.at.join(',') + '>' + b.at.join(',');
     let way = M.routes.get(key);
-    if (way === undefined) { way = A.route(M.net, a.at, b.at); M.routes.set(key, way); }
+    if (way === undefined) { way = by === 'water' ? A.voyage(M.W, a.at, b.at) : A.route(M.net, a.at, b.at); M.routes.set(key, way); }
     return way || [a.at, b.at];
   }
 
@@ -741,15 +955,16 @@
     el.svg.style.opacity = rest;
     el.words.style.opacity = rest;
     el.townLayer.style.opacity = rest;
+    el.crowd.style.opacity = rest;
     if (!out) drawPlate();
     if (a >= 0.001) { if (M.sky) drawSkyNow(); else drawSpace(); }
     el.svg.style.cursor = cursorNow();
     drawCrumbs();
     drawHint();
-    const camKey = M.world + '|' + L.f2(M.cam.x) + '|' + L.f2(M.cam.y) + '|' + L.f2(M.cam.z);
+    const fine = (n) => Number(n.toFixed(5)), camKey = M.world + '|' + fine(M.cam.x) + '|' + fine(M.cam.y) + '|' + L.f2(M.cam.z);
     if (camKey !== M.camKey) {
       M.camKey = camKey;
-      keep.set(sessionStorage, 'wpt-map-cam', { x: L.f2(M.cam.x), y: L.f2(M.cam.y), z: L.f2(M.cam.z) });
+      keep.set(sessionStorage, 'wpt-map-cam', { x: fine(M.cam.x), y: fine(M.cam.y), z: L.f2(M.cam.z) });
     }
   }
 
@@ -764,6 +979,13 @@
     const width = (key, w) => { el[key].style.strokeWidth = L.f2(Math.max(0, w)) + 'px'; };
     width('gRivers', L.lerp(1.1, 2.4, L.smooth(1.4, 7, z)));
     el.gRiverIn.style.opacity = String(L.f2(L.smooth(4, 10, 1.4 * k)));
+    width('dug', Math.max(3.3, A.WIDE * k + 2.2));
+    width('dugIn', Math.max(1.3, A.WIDE * k));
+    el.basin.style.strokeWidth = L.f2(A.WIDE * 1.9 + 2.2 / k);
+    el.lock.style.opacity = L.f2(L.smooth(3, 8, z));
+    width('tunnel', Math.max(3.4, 0.62 * k));
+    width('tunnelIn', Math.max(1.6, 0.62 * k - 2.4));
+    drawMouths(z, k, t);
     const roadPx = Math.max(1.4, 0.62 * k), street = roadPx > 4;
     width('road', roadPx);
     el.road.style.stroke = street ? 'var(--map-ink)' : 'var(--road)';
@@ -773,6 +995,10 @@
     const shown = (g, on) => g.setAttribute('visibility', on ? 'visible' : 'hidden');
     shown(el.gRivers, lay.borders);
     shown(el.gRiverIn, lay.borders);
+    shown(el.gDugIn, lay.borders);
+    shown(el.gLanes, lay.lanes);
+    shown(el.gTunnels, lay.borders);
+    shown(el.mouth, lay.borders);
     shown(el.gRoads, lay.borders);
     shown(el.gRoadIn, lay.borders);
     shown(el.gSketch, lay.sketch);
@@ -788,9 +1014,10 @@
     const pct = (q) => [(q[0] - v.vx) / v.vw * 100, (q[1] - v.vy) / v.vh * 100];
     const inView = (q, m) => q[0] > -m && q[0] < 100 + m && q[1] > -m && q[1] < 100 + m;
     const plans = plansIn(v, t);
-    const planKey = plans.map(([tw, P]) => tw.id + ':' + planId(P) + (M.ruins.has(tw.id) ? '!' : '')).join(',');
-    const pins = pinsOut(k);
-    layNames(z, k, t, plans, planKey, pins);
+    const planKey = plans.map(([tw, P]) => tw.id + ':' + planId(P) + (M.ruins.has(tw.id) ? '!' : '') + modsOf(tw).map((m) => m.id + m.much).join('')).join(',');
+    const out = pinsOut(k);
+    drawInsides(plans, v, k);
+    layNames(z, k, t, plans, planKey, out);
 
     // Trees, tufts and mountains fade out as the street maps come in, and there mountains are seen
     // from above, by the strokes down their slopes. No tree is drawn under a name.
@@ -806,9 +1033,10 @@
     }
     if (glyphOp > 0.01) {
       const zq = Math.round(z * 50) / 50;
-      if (!M.gl || M.gl.zq !== zq || M.gl.names !== M.names || M.gl.cities !== lay.cities || M.gl.win !== M.win) {
+      if (!M.gl || M.gl.zq !== zq || M.gl.names !== M.names || M.gl.cities !== lay.cities || M.gl.lanes !== lay.lanes || M.gl.win !== M.win) {
         const g = A.glyphs(W, zq, M.names.clear, M.win.box, woodsOf(M.world, W));
-        M.gl = { zq, names: M.names, cities: lay.cities, win: M.win };
+        M.gl = { zq, names: M.names, cities: lay.cities, lanes: lay.lanes, win: M.win };
+        setD('ship', lay.lanes ? W.lanes.map((x) => (x.ship ? A.shipAt(x.ship.at, x.ship.way, shipPx(z) / 24 / k) : '')).join('') : '');
         drawTrees(g.trees); setD('tuft', g.tuft);
         const homes = (ruined) => (lay.cities ? Array.from(g.homes, ([id, d]) => (M.ruins.has(id) === ruined ? d : '')).join('') : '');
         setD('home', homes(false)); setD('homeRuin', homes(true));
@@ -826,12 +1054,21 @@
       const all = (part) => plans.map(([, P]) => P[part]).join(''), stands = (part) => plans.map(([tw, P]) => (M.ruins.has(tw.id) ? '' : P[part])).join('');
       for (const [part, ...keys] of [['wallD', 'wall', 'wallIn'], ['fenceD', 'fence'], ['towerD', 'tower'], ['laneD', 'lane', 'laneIn'], ['ustreetD', 'ust', 'ustIn'], ['canalD', 'canal'], ['canalInD', 'canalIn'], ['groundsD', 'grounds'], ['plazaD', 'plaza', 'plazaLine'], ['gardenD', 'garden'], ['groveD', 'grove'], ['groveShadeD', 'groveShade'], ['bridgeD', 'bridge', 'bridgeIn'], ['trackD', 'track'], ['districtD', 'ward']]) for (const key of keys) setD(key, all(part));
       for (const [part, ...keys] of [['houseD', 'house'], ['roofD', 'roof'], ['shadeD', 'houseShade'], ['greatD', 'great', 'greatEdge'], ['greatInkD', 'greatInk'], ['greatShadeD', 'greatShade']]) for (const key of keys) setD(key, stands(part));
+      const hurt = plans.filter(([tw]) => modsOf(tw).length && !M.ruins.has(tw.id)).map(([tw]) => A.scars(tw, M.W, M.plans, modsOf(tw)));
+      for (const k of A.SCARS.LOW.concat(A.SCARS.TOP)) setD('scar-' + k, hurt.map((x) => x[k]).join(''));
       setD('ruin', plans.map(([tw, P]) => (M.ruins.has(tw.id) ? P.houseD + P.greatD : '')).join(''));
     }
-    for (const g of [el.gPlan1, el.gPlanIn, el.gPlan2]) {
+    for (const g of [el.gPlan1, el.gPlanIn, el.gPlan2, el.gScarTop]) {
       shown(g, plans.length > 0);
       g.style.opacity = L.f2(t);
     }
+    drawUnder(plans, k, t);
+    // (right up close, what's drawn as wide as it is on the ground keeps the edge it has from further off)
+    for (const g of [el.gScarLow, el.gScarTop]) g.style.setProperty('--hold', Math.min(1, 37 / k).toFixed(3));
+    el.gScarTop.style.setProperty('--near', (1 - L.smooth(95, 160, k)).toFixed(2)); // (flags, lamps and banners, which stand for more than they are, give way to the rooms)
+    const hold = Math.min(1, 37 / k), wide = (key, w) => { el[key].style.strokeWidth = hold < 1 ? w.toFixed(4) : ''; };
+    for (const [key, w] of EDGED) wide(key, w * hold);
+    for (const [key, all, inner] of WAYS) wide(key, all - (all - inner) * hold);
     // Close in, the houses show their roofs.
     const roofs = L.smooth(26, 52, z);
     shown(el.roof, roofs > 0.01);
@@ -839,14 +1076,15 @@
 
     drawNames(pct);
     drawNotes(pct, inView, L.f1(24 * nameScale(z)));
-    drawPins(pct, inView, pins, L.f1(16 * nameScale(z)));
+    drawPins(pct, inView, out.pins, L.f1(16 * nameScale(z)));
     drawTowns(pct, inView, t);
     drawMarks(pct, inView);
+    drawCrowd(pct, inView, out.crowd, k);
     drawPanels();
 
     // The scale bar: leagues on the world map, paces on a street map.
     const leagues = t < 0.5, unitPx = (leagues ? 2.4 * k : k / 42) / (M.paper ? M.paper.big : 1);
-    const nice = leagues ? [5, 10, 25, 50, 100, 200] : [25, 50, 100, 200, 500, 1000, 2000];
+    const nice = leagues ? [5, 10, 25, 50, 100, 200] : [5, 10, 25, 50, 100, 200, 500, 1000, 2000];
     let sv = nice[0];
     for (const n of nice) if (n * unitPx <= 150) sv = n;
     const sw = Math.max(20, sv * unitPx);
@@ -856,10 +1094,14 @@
 
     // Where you are: the whole map, or a town's street map.
     M.here = t > 0.5 ? A.townOn(W, [M.cam.x, M.cam.y]) : null;
+    const lb = el.card.querySelector('[data-look-in]');
+    if (lb) lb.textContent = M.inNow.here && M.inNow.here.key === lb.dataset.lookIn ? 'Back to the street map' : 'Look inside';
     const zb = el.card.querySelector('[data-zoom-town]');
     if (zb) { const label = zoomLabel(zb.dataset.zoomTown); if (zb.textContent !== label) zb.textContent = label; }
   }
 
+  // What's happened to a town by the year you're looking at.
+  const modsOf = (tw) => window.Folk.modsIn(tw.sh, M.year);
   // The street maps of the towns in view: [[town, its street map]].
   const plansIn = (v, t) => (t > 0.01 && M.layers.cities ? M.W.towns.filter((tw) => {
     const R = tw.ring ? 14 : tw.r * 1.2;
@@ -881,11 +1123,12 @@
       parts = () => [h('button', { type: 'button', title: 'Out among all the worlds', onclick: () => flyTo({ x: M.cam.x, y: M.cam.y, z: zMinNow() }) }, 'Space'), sep(),
         h('button', { type: 'button', title: 'Down to the map of ' + wn, onclick: () => flyTo(A.HOME), 'aria-current': 'location' }, wn)];
     } else {
-      const here = M.here, top = M.mapLand ? M.mapLand.name : 'The whole map';
-      key = 'map|' + wn + '|' + top + '|' + home + '|' + (here ? here.id + ':' + here.sh.name : '');
+      const here = M.here, top = M.mapLand ? M.mapLand.name : 'The whole map', room = here && M.inNow.here, called = room && buildingName(room);
+      key = 'map|' + wn + '|' + top + '|' + home + '|' + (here ? here.id + ':' + here.sh.name : '') + (room ? '|' + room.key + called : '');
       parts = () => [h('button', { type: 'button', title: 'Out to space, to see ' + wn + ' whole', onclick: toSpace }, wn), sep(),
         h('button', { type: 'button', title: home, onclick: () => flyTo(A.HOME), 'aria-current': here ? null : 'location' }, top),
-        here ? [sep(), h('span', { class: 'here', 'aria-current': 'location' }, here.sh.name + ', street map')] : null];
+        !here ? null : room ? [sep(), h('button', { type: 'button', title: 'Back out to its street map', onclick: () => flyTown(here.id) }, here.sh.name), sep(), h('span', { class: 'here', 'aria-current': 'location' }, called)]
+          : [sep(), h('span', { class: 'here', 'aria-current': 'location' }, here.sh.name + ', street map')]];
     }
     if (el.homeBtn.title !== home) { el.homeBtn.title = home; el.homeBtn.setAttribute('aria-label', home); }
     if (el.crumbs.dataset.key !== key) {
@@ -956,7 +1199,7 @@
   // picks, as { list, id }), sizes (how big it can be, of what it would be: [1] when not given) }].
   // The names are the world map's until the street maps have come in half way, and then the street
   // maps' own.
-  function namesNow(z, k, city, plans, pins) {
+  function namesNow(z, k, city, plans, { pins, crowd }) {
     const W = M.W, out = [], ws = nameScale(z);
     // (on a sheet of paper, a name goes only where some of what it names is on the sheet too)
     const sheet = view(), inside = ([x, y]) => x > sheet.vx && x < sheet.vx + sheet.vw && y > sheet.vy && y < sheet.vy + sheet.vh, onSheet = (q) => !M.paper || M.paper.of === 'view' || inside(q);
@@ -969,19 +1212,35 @@
     };
     const span = (g) => { let sp = M.spans.get(g.poly); if (!sp) { sp = N.stretches(g); M.spans.set(g.poly, sp); } return sp; };
     const nameMarks = () => {
-      for (const g of marksNow()) if (hasOwnName(g.sh)) add(g.id, g.sh.name, lettered(g.sh.canon, 17 * ws, 0.01, 'var(--map-ink)'), 46 + (g.sh.canon ? 5 : 0) + g.size, (w, ht) => N.beside(g.c, w, ht, markPx(g) / 2 - 1));
+      for (const g of marksNow()) if (hasOwnName(g.sh)) add(g.id, g.sh.name, landmarkName(g, ws), 46 + (g.sh.canon ? 5 : 0) + g.size, (w, ht) => N.beside(g.c, w, ht, markPx(g) / 2 - 1));
     };
+    // (on paper there's no pointing at a face to see whose it is, so each has its name beside it)
+    if (M.paper) for (const c of crowd) for (const f of c.faces) add('pin:' + f.id, f.x.page.title, personName(z), Infinity, (w, ht) => (ht > personName(z).size + 0.01 ? [] : [{ key: 'f', at: c.at, dx: f.dx + f.side * (c.size / 2 + Crowds.BESIDE + w / 2), dy: f.dy, w, h: ht, cost: 0 }]), { pin: true, pick: null });
     for (const x of pins) {
-      if (x.type === 'person') {
-        // (on paper there's no pointing at a face to see whose it is)
-        if (M.paper && inside(x.at)) add('pin:' + x.pin.id, x.page.title, inkName(15 * ws, 0.01, 'var(--map-ink)', true), 44, (w, ht) => [[-56, -1], [6, 1], [-56 - ht, -1], [6 + ht, 1], [-56 - 2 * ht, -1]]
-          .map(([dy, up], i) => ({ key: 'f' + i, at: x.at, dx: x.dx, dy: dy + up * ht / 2, w, h: ht, cost: i })).concat([[-1, 'l'], [1, 'r']].map(([side, key]) => ({ key, at: x.at, dx: x.dx + side * (w / 2 + 20), dy: -36, w, h: ht, cost: 1.5 }))), { pin: true, pick: null });
-        continue;
-      }
       add('pin:' + x.pin.id, x.page.title, inkName(16 * ws, 0, x.now ? 'var(--red)' : 'var(--map-ink)'), 40 + (x.now ? 5 : 0), (w, ht) => N.beside(x.at, w, ht, 8), { pin: true, pick: { list: 'pins', id: x.pin.id } });
     }
     if (city) {
       const fz = L.clamp(Math.pow(z / 21.7, 0.7), 0.62, 1.3), close = z > 9.5, small = (size) => Math.max(11.5, size * fz); // (never too small to read)
+      // (and in a building, what each room is, where there's room to say so)
+      for (const { b, I } of M.inNow.list) if (I) for (const r of I.rooms) {
+        const st = inkName(L.clamp(Math.min(r.deep, r.wide) * k * 0.12, 12, 19), 0.01, 'var(--map-ink)', true);
+        add('room:' + b.key + r.key, roomName(b, r), st, 70, (w, ht) => (w > r.wide * k || ht > r.deep * k * 0.9 ? [] : [{ key: 'c', at: r.at, dx: 0, dy: 0, w, h: ht, cost: 0 }]), { of: b.tw.id, low: true, floor: r.floor, pick: b.sh ? { list: 'shapes', id: b.sh.id } : { list: 'own', id: b.key } });
+      }
+      // (the town's own buildings: those you've named, and close up, what the great ones are)
+      if (close) for (const [tw, P] of plans) {
+        const list = buildingsIn(tw, P), spots = ([x0, y0, x1, y1]) => (w, ht) => [
+          { key: 'b', at: [(x0 + x1) / 2, y1], dx: 0, dy: ht / 2 + 3, w, h: ht, cost: 0 }, { key: 't', at: [(x0 + x1) / 2, y0], dx: 0, dy: -ht / 2 - 3, w, h: ht, cost: 0.6 },
+          { key: 'r', at: [x1, (y0 + y1) / 2], dx: w / 2 + 6, dy: 0, w, h: ht, cost: 1.2 }, { key: 'l', at: [x0, (y0 + y1) / 2], dx: -w / 2 - 6, dy: 0, w, h: ht, cost: 1.6 }];
+        for (const b of list) {
+          if (b.given ? !isNamed(b.sh) : b.sh || b.type === 'house' || Math.min(b.w, b.d) * k < 44) continue;
+          const box = spots(L.bbox(L.rect(b.at, b.w, b.d, b.ang)));
+          if (b.given) add(b.sh.id, nameOf(b.sh), lettered(b.sh.canon, Math.max(14, 18 * fz), 0.02, 'var(--map-ink)', true), 58, box, { of: tw.id, pick: { list: 'shapes', id: b.sh.id } });
+          else add('own:' + b.key, A.BUILDINGS[b.type].name, inkName(small(14), 0.02, 'var(--map-ink)'), 40, box, { of: tw.id, pick: { list: 'own', id: b.key } });
+        }
+        for (const sh of list.lost) if (isNamed(sh)) add(sh.id, nameOf(sh), lettered(sh.canon, small(15), 0.02, 'var(--map-ink)', true), 46, spots(L.bbox(sh.pts)), { of: tw.id, pick: { list: 'shapes', id: sh.id } });
+      }
+      // (underground, the names of what you've drawn there, along it)
+      if (M.layers.under) for (const g of W.passages.concat(W.tunnels)) if (hasOwnName(g.sh)) { const st = lettered(g.sh.canon, small(15), 0.06, 'var(--map-ink)', true); add(g.sh.id, g.sh.name, st, 95, (w, ht) => (ht > st.size + 0.01 ? [] : N.along(g.pts, k, w, ht, 5)), { low: true, of: g.sh.town }); }
       for (const [tw, P] of plans) {
         P.labels.forEach((lb, i) => {
           const id = tw.id + ':' + i, at = lb.at, more = { of: tw.id, pick: lb.id ? { list: 'shapes', id: lb.id } : null };
@@ -1043,23 +1302,56 @@
     }
     named(W.mountains, 32, 16, 0.12, (g, w, ht) => N.byRange(g, k, w, ht, g.H * Math.pow(z, -0.45) * k));
     named(W.lakes, 31, 14, 0.08, (g, w, ht) => N.byLake(g, k, w, ht));
+    // (a river's name, a waterway's and a shipping lane's run along it, on the longest stretch of it there is)
+    const longest = (list) => list.filter((g) => !list.some((o) => o.sh === g.sh && o !== g && (o.long > g.long || (o.long === g.long && o.i < g.i))));
+    const waters = longest((M.layers.borders ? W.rivers.concat(W.tunnels) : []).map((g, i) => ({ sh: g.sh, pts: g.pts, long: L.cum(g.pts).pop(), i }))).concat(longest((M.layers.lanes ? W.lanes : []).flatMap((g) => g.parts.map((pts, i) => ({ sh: g.sh, pts, long: L.cum(pts).pop(), i })))));
+    for (const g of waters) {
+      if (!hasOwnName(g.sh)) continue;
+      const sea = g.sh.kind === 'shipping', low = g.sh.kind === 'tunnel';
+      add(g.sh.id, g.sh.name, lettered(g.sh.canon, (sea ? 15 : 14) * ws, 0.1, low ? 'var(--map-label)' : 'var(--river)'), (sea ? 36 : low && M.layers.under ? 95 : 29) + Math.min(4, g.long / 100), (w, ht) => (ht > (sea ? 15 : 14) * ws + 0.01 ? [] : N.along(g.pts, k, w, ht, 4)), { low });
+    }
     named(W.forests.concat(W.marshes, M.layers.ground ? W.terrains : []), 30, 16, 0.12, across(true));
     if (M.layers.cities) {
       for (const tw of W.towns) {
-        const ruined = M.ruins.has(tw.id), big = tw.ring ? 1 + Math.min(0.5, tw.r / 60) : 1, st = lettered(tw.sh.canon, 19 * ws * big, 0.01, 'var(--map-ink)', true);
-        if (ruined) st.color = 'var(--red)';
-        add(tw.id, tw.sh.name + (ruined ? ' (ruins)' : ''), st, 50 + (tw.ring ? 12 : 0) + (tw.sh.canon ? 5 : 0) + Math.min(4, tw.r / 10), (w, ht) => N.beside(tw.c, w, ht, dotOf(tw)));
+        add(tw.id, townSaid(tw), townName(tw, ws), 50 + (tw.ring ? 12 : 0) + (tw.sh.canon ? 5 : 0) + Math.min(4, tw.r / 10), (w, ht) => N.beside(tw.c, w, ht, dotOf(tw)));
       }
     }
     nameMarks();
     return out;
   }
 
+  // Inside the frame of the sheet of paper, in pixels on the map: [left, top, right, bottom].
+  function sheetEdges(k) {
+    const v = view(), IN = 17 * M.paper.big;
+    return [v.vx * k + IN, v.vy * k + IN, (v.vx + v.vw) * k - IN, (v.vy + v.vh) * k - IN];
+  }
+
+  // How a town's name is lettered, and what it says; a landmark's; and that of someone on the map, on paper.
+  function townName(tw, ws) {
+    const st = lettered(tw.sh.canon, 19 * ws * (tw.ring ? 1 + Math.min(0.5, tw.r / 60) : 1), 0.01, 'var(--map-ink)', true);
+    if (M.ruins.has(tw.id)) st.color = 'var(--red)';
+    return st;
+  }
+  const townSaid = (tw) => tw.sh.name + (M.ruins.has(tw.id) ? ' (ruins)' : '');
+  const landmarkName = (g, ws) => lettered(g.sh.canon, 17 * ws, 0.01, 'var(--map-ink)');
+  const personName = (z) => inkName(15 * nameScale(z), 0.01, 'var(--map-ink)', true);
+
   // Whether it's what a sheet of paper is called, at the top of it.
   const titled = (name) => !!M.paper && M.paper.title.toLowerCase() === String(name).trim().toLowerCase();
 
   // How big a town's dot is, from its middle to its edge.
   const dotOf = (tw) => (tw.ring ? 10 : 8);
+  // What's marked under a town's dot of what's happened to it by the year you're looking at (three at most, the worst
+  // first), and the box that fills, in pixels from the dot's middle: under it, or over it where another town's dot is under it.
+  const badgeOf = (tw) => (M.ruins.has(tw.id) ? [] : modsOf(tw).slice().sort((a, b) => b.much - a.much).slice(0, 3).map((m) => m.id));
+  const badgeBox = (tw) => {
+    const n = badgeOf(tw).length, w = n * 7.5 + 2.5, y = dotOf(tw) + 2, k = M.box.w / view().vw;
+    if (!n) return null;
+    const up = M.W.towns.some((o) => { const x = Math.abs(o.c[0] - tw.c[0]) * k, d = (o.c[1] - tw.c[1]) * k; return o !== tw && x < w + 9 && d > 0 && d < y + 26; });
+    return up ? [-w, -y - 18, w, -y] : [-w, y, w, y + 18];
+  };
+  // How wide a ship on a shipping lane is, in pixels.
+  const shipPx = (z) => 23 * nameScale(z);
   // The landmarks to draw. Their pictures stay about the same size on the screen (markPx: how
   // wide, in pixels).
   const marksNow = () => (M.layers.cities ? M.W.landmarks : []);
@@ -1070,22 +1362,26 @@
   // those that have room), clear (the boxes they and the landmarks fill, in map units, where no
   // tree is drawn),
   // fresh (the ones that weren't there before) }.
-  function layNames(z, k, t, plans, planKey, pins) {
+  function layNames(z, k, t, plans, planKey, out) {
+    const { pins, crowd } = out;
     const W = M.W, was = M.names, lay = M.layers, city = t >= 0.5;
     const sel = M.sel && (M.sel.list === 'pins' ? 'pin:' : '') + M.sel.id, notes = lay.notes ? M.data.notes.filter(onWorld) : [];
     // (a little zooming moves no names; the map carries them along)
-    const key = [Math.round(Math.log2(k) * 24), M.box.w, city && planKey, city && z > 9.5, lay.cities, sel,
-      pins.map((x) => (x.moving ? '' : x.pin.id + '@' + x.at + '+' + x.dx + (x.now ? '!' : ''))), notes.map((n) => n.at + n.text)].join('|');
+    const key = [Math.round(Math.log2(k) * 24), M.box.w, city && planKey, city && z > 9.5, lay.cities && (city || W.towns.map((tw) => badgeOf(tw).length).join('')), lay.lanes, lay.borders, lay.under, sel, M.inNow.key,
+      pins.map((x) => x.pin.id + '@' + x.at + (x.now ? '!' : '')), M.crowd && M.crowd.key, notes.map((n) => n.at + n.text)].join('|');
     if (was && was.W === W && (was.key === key || (M.ptr && M.ptr.drag))) return; // (nor does dragging a pin about)
-    const items = namesNow(z, k, city, plans, pins), blocks = [], at = (q, x0, y0, x1, y1, of) => blocks.push({ box: [q[0] * k + x0, q[1] * k + y0, q[0] * k + x1, q[1] * k + y1], of });
+    const items = namesNow(z, k, city, plans, out), blocks = [], at = (q, x0, y0, x1, y1, of) => blocks.push({ box: [q[0] * k + x0, q[1] * k + y0, q[0] * k + x1, q[1] * k + y1], of });
     // (a town's dot, or on the street maps its houses)
-    if (!city && lay.cities) for (const tw of W.towns) { const r = dotOf(tw); at(tw.c, -r, -r, r, r, tw.id); }
+    if (!city && lay.cities) for (const tw of W.towns) { const r = dotOf(tw), b = badgeBox(tw); at(tw.c, -r, -r, r, r, tw.id); if (b) at(tw.c, ...b); }
     const marks = marksNow().map((g) => ({ c: g.c, id: g.id, r: markPx(g) / 2 }));
     for (const { c, id, r } of marks) at(c, -r, -r, r, r, id);
+    if (!city && lay.lanes) for (const g of W.lanes) if (g.ship) { const px = shipPx(z); at(g.ship.at, -px * 0.42, -px * 0.75, px * 0.42, px * 0.08); }
     if (city) for (const [{ bb, id }] of plans) { const w = (bb[2] - bb[0]) * 0.4 * k, ht = (bb[3] - bb[1]) * 0.3 * k; at([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], -w, -ht, w, ht, id); }
-    for (const x of pins) {
-      if (x.type !== 'person') at(x.at, -8, -8, 8, 8, 'pin:' + x.pin.id);
-      else if (!x.moving) { at(x.at, x.dx - 18, -54, x.dx + 18, -18); at(x.at, -6, -14, 6, 4); } // (their face, and the foot of their stand)
+    for (const x of pins) at(x.at, -8, -8, 8, 8, 'pin:' + x.pin.id);
+    for (const c of crowd) {
+      if (c.going) continue;
+      c.boxes.forEach(([x0, y0, x1, y1], i) => at(c.at, x0 - 2, y0 - 2, x1 + 2, y1 + 2, M.paper ? 'pin:' + c.faces[i].id : undefined));
+      for (const st of c.stands) { const [x0, y0, x1, y1] = standLine(c, st, k); at(c.at, Math.min(x0, x1) - 2, y1, Math.max(x0, x1) + 2, y0); if (!st.r) at(c.at, x0 - 6, y0 - 3, x0 + 6, y0 + 4); }
     }
     for (const n of notes) {
       const size = 24 * nameScale(z), w = formsOf(n.text, { face: 'hand', gap: 0 })[0].w * size;
@@ -1093,7 +1389,7 @@
     }
     if (M.paper && M.paper.of !== 'view') {
       // (no name's cut off by the edge of the paper)
-      const v = view(), IN = 17 * M.paper.big, FAR = 1e6, [x0, y0, x1, y1] = [v.vx * k + IN, v.vy * k + IN, (v.vx + v.vw) * k - IN, (v.vy + v.vh) * k - IN];
+      const FAR = 1e6, [x0, y0, x1, y1] = sheetEdges(k);
       for (const box of [[-FAR, -FAR, x0, FAR], [x1, -FAR, FAR, FAR], [-FAR, -FAR, FAR, y0], [-FAR, y1, FAR, FAR]]) blocks.push({ box });
     }
     if (!M.ink || M.ink.of !== W) M.ink = { of: W, under: N.inkOf(W) };
@@ -1141,8 +1437,8 @@
   function letter(d, x, spot, cls) {
     const { st } = x, [weight, family] = FACES[st.face], text = x.forms[spot.form].text;
     if (d.textContent !== text) d.textContent = text;
-    d.className = cls + (x.sea ? ' lb-sea' : '');
-    d.style.cssText = (x.ground ? '--edge:color-mix(in srgb,var(--g-' + x.ground + ') 50%,var(--land));' : '') + 'font:' + weight + ' ' + L.f1(spot.line) + 'px/1 var(' + family + ');letter-spacing:' + st.gap + 'em;color:' + st.color + ';text-align:' + (Math.abs(spot.dx) < spot.w / 4 ? 'center' : spot.dx > 0 ? 'left' : 'right') +
+    d.className = cls + (x.sea ? ' lb-sea' : '') + (x.low ? ' is-low' : '');
+    d.style.cssText = (x.floor ? '--edge:var(--in-' + x.floor + ');' : x.ground ? '--edge:color-mix(in srgb,var(--g-' + x.ground + ') 50%,var(--land));' : '') + 'font:' + weight + ' ' + L.f1(spot.line) + 'px/1 var(' + family + ');letter-spacing:' + st.gap + 'em;color:' + st.color + ';text-align:' + (Math.abs(spot.dx) < spot.w / 4 ? 'center' : spot.dx > 0 ? 'left' : 'right') +
       ';transform:translate(calc(-50% + ' + L.f1(spot.dx) + 'px),calc(-50% + ' + L.f1(spot.dy) + 'px))' + (spot.rot ? ' rotate(' + L.f1(spot.rot) + 'deg)' : '');
   }
 
@@ -1197,14 +1493,14 @@
   }
 
   // What's pinned on this world this year: people where they are (or on their way to their
-  // next place, while the years play), everything else from its year on.
+  // next place, to, while the years play), everything else from its year on.
   function pinsNow() {
     const out = [];
     for (const [pageId, stops] of personStops()) {
       const here = whereIn(stops);
       if (!here || !onWorld(here)) continue;
       const at = travelAt(stops, here);
-      out.push({ pin: here, page: M.pages.get(pageId), type: 'person', at, moving: at !== here.at });
+      out.push({ pin: here, page: M.pages.get(pageId), type: 'person', at, to: at === here.at ? null : stops[stops.indexOf(here) + 1].at });
     }
     for (const q of M.data.pins) {
       const page = M.pages.get(q.page);
@@ -1226,21 +1522,40 @@
     return u > 0 ? L.along(legPath(here, next), ease(u)) : here.at;
   }
 
-  // The pins that show, of the layers that are on: pinsNow() with how far each person stands
-  // to the side of their place (dx, in pixels), and whether an event is this year's (now).
-  // People at the same place (or near enough that their faces would cover each other) stand
-  // side by side; someone on the road walks on alone.
+  // The pins that show, of the layers that are on: { pins (everything's but people's, with whether
+  // an event is this year's: now), crowd (the people, in the companies crowds.js puts them in:
+  // everyone at about the same place together) }. A company is as Crowds.lay() has it, but that its
+  // faces are [{ id, x (of pinsNow()), dx, dy, side }]. Those on the road (going) are with whoever set
+  // out with them for the same place, and somebody being dragged about is alone.
   function pinsOut(k) {
-    const shown = pinsNow().filter((x) => (x.type === 'person' ? M.layers.people : M.layers.events)), groups = [];
-    for (const x of shown) {
-      x.dx = 0;
-      x.now = x.type === 'event' && pinYear(x.pin) === M.year;
-      if (x.type !== 'person' || x.moving) continue;
-      const g = groups.find((g) => L.dist(g.at, x.at) * k < 40);
-      if (g) g.list.push(x); else groups.push({ at: x.at, list: [x] });
+    const v = view(), onSheet = ({ at: [x, y] }) => !M.paper || M.paper.of === 'view' || (x > v.vx && x < v.vx + v.vw && y > v.vy && y < v.vy + v.vh);
+    const all = pinsNow(), pins = M.layers.events ? all.filter((x) => x.type !== 'person') : [], people = M.layers.people ? all.filter((x) => x.type === 'person' && onSheet(x)) : [];
+    for (const x of pins) x.now = x.type === 'event' && pinYear(x.pin) === M.year;
+    const held = M.ptr && M.ptr.moved && M.ptr.drag ? M.ptr.drag.id : null, goes = (x) => !!x.to || x.pin.id === held, by = new Map(people.map((x) => [x.pin.id, x]));
+    const still = people.filter((x) => !goes(x)), city = planT(M.cam.z) >= 0.5, key = [Math.round(Math.log2(k) * 24), city, M.layers.cities, still.map((x) => x.pin.id + '@' + x.at), pins.map((x) => x.at)].join('|');
+    if (!M.crowd || M.crowd.W !== M.W || M.crowd.key !== key) {
+      // (what's best left in sight: the towns' dots, the landmarks and the other pins)
+      const ws = nameScale(M.cam.z), roomFor = (text, st, r) => () => formsOf(text, st).flatMap((f, i) => N.beside([0, 0], f.w * st.size, f.lines * st.size, r).map((sp) => ({ box: [sp.dx - sp.w / 2, sp.dy - sp.h / 2, sp.dx + sp.w / 2, sp.dy + sp.h / 2], cost: sp.cost + i * 1.2 })));
+      const marks = (city || !M.layers.cities ? [] : M.W.towns.map((tw) => ({ id: tw.id, at: tw.c, r: dotOf(tw), names: roomFor(townSaid(tw), townName(tw, ws), dotOf(tw)) })))
+        .concat(marksNow().map((g) => ({ id: g.id, at: g.c, r: markPx(g) / 2, names: hasOwnName(g.sh) ? roomFor(g.sh.name, landmarkName(g, ws), markPx(g) / 2 - 1) : null })), pins.map((x) => ({ id: x.pin.id, at: x.at, r: 8 })));
+      const st = personName(M.cam.z), was = M.crowd && M.crowd.world === M.world ? M.crowd.was : null;
+      M.crowd = Object.assign({ W: M.W, key, world: M.world }, Crowds.lay(still.map((x) => ({ id: x.pin.id, at: x.at, w: M.paper ? formsOf(x.page.title, st)[0].w * st.size : 0 })), { k, marks, was, list: !!M.paper, sheet: M.paper ? sheetEdges(k) : null }));
     }
-    for (const g of groups) g.list.sort((a, b) => a.at[0] - b.at[0]).forEach((x, i) => { x.dx = (i - (g.list.length - 1) / 2) * 36; });
-    return shown;
+    const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) * k < 24, parties = [];
+    for (const x of people.filter(goes)) {
+      const party = x.to && parties.find(([o]) => o.to && near(o.pin.at, x.pin.at) && near(o.to, x.to));
+      if (party) party.push(x);
+      else parties.push([x]);
+    }
+    const going = parties.flatMap((party) => Crowds.lay(party.map((x) => ({ id: x.pin.id, at: x.at })), { k }).list.map((c) => Object.assign(c, { going: true })));
+    return { pins, crowd: M.crowd.list.concat(going).map((c) => Object.assign({}, c, { faces: c.faces.map((f) => ({ id: f.id, x: by.get(f.id), dx: f.x, dy: f.y, side: f.side })) })) };
+  }
+
+  // One of a company's stands, from its place up to the faces: [x0, y0, x1, y1], in pixels from the
+  // point the company's placed from.
+  function standLine(c, st, k) {
+    const x = (st.at[0] - c.at[0]) * k;
+    return [x, (st.at[1] - c.at[1]) * k - st.r, L.clamp(x, c.dx - c.foot, c.dx + c.foot), c.dy];
   }
 
   function drawPins(pct, inView, shown, size) {
@@ -1252,46 +1567,75 @@
       const x = shown[i], q = x ? pct(x.at) : null;
       if (!x || !inView(q, 5)) { d.hidden = true; return; }
       d.hidden = false;
-      const picked = !!(M.sel && M.sel.list === 'pins' && M.sel.id === x.pin.id);
-      const face = x.type === 'person' ? portraitOf(x.page) : '', now = x.now;
-      const key = [x.pin.id, x.type, x.page.title, x.dx, picked, now, face].join('|');
+      const picked = !!(M.sel && M.sel.list === 'pins' && M.sel.id === x.pin.id), now = x.now;
+      const key = [x.pin.id, x.type, x.page.title, picked, now].join('|');
       if (d.dataset.key !== key) {
         d.dataset.key = key;
-        d.replaceChildren();
-        d.className = x.type === 'person' ? 'mpin is-pawn' : 'mpin';
-        if (x.type === 'person') {
-          // A pawn: the person's portrait from the wiki (or their initial) on a stand, ringed
-          // in their colour. Clicking the face opens their page; dragging it moves the pin.
-          const ink = inkOf(x.page.id), cx = x.dx, id = x.pin.id;
-          const head = h('a', {
-            class: 'pawn' + (picked ? ' is-picked' : '') + (face ? '' : ' no-face'), href: '#/wiki/page/' + x.page.id, tabindex: '-1', draggable: 'false',
-            title: x.page.title + ': open the wiki page', style: 'left:' + cx + 'px;--pawn:' + ink
-          }, face ? h('img', { src: face, alt: '', draggable: 'false' }) : h('span', null, initialOf(x.page.title)));
-          head.addEventListener('pointerdown', (e) => faceDown(e, id));
-          head.addEventListener('click', (e) => { if (e.detail) e.preventDefault(); }); // a click is handled by the map, a drag mustn't follow the link
-          d.append(s('svg', { width: 2, height: 2, class: 'pawn-svg' },
-            s('path', { d: 'M0 -2L' + cx + ' -20', style: 'stroke:' + ink }),
-            s('ellipse', { rx: 5.5, ry: 2.4, style: 'fill:' + ink })),
-          head, h('span', { class: 'lb pawn-name' + (picked ? ' is-on' : ''), style: 'left:' + cx + 'px' }, x.page.title));
-        } else {
-          d.append(s('svg', { width: 16, height: 16, viewBox: '0 0 16 16', class: 'mpin-icon' + (now ? ' is-now' : '') + (picked ? ' is-picked' : '') },
-            s('path', { d: x.type === 'event' ? EVENT_ICON : OTHER_ICON })),
-          h('span', null, x.page.title));
-        }
+        d.replaceChildren(s('svg', { width: 16, height: 16, viewBox: '0 0 16 16', class: 'mpin-icon' + (now ? ' is-now' : '') + (picked ? ' is-picked' : '') },
+          s('path', { d: x.type === 'event' ? EVENT_ICON : OTHER_ICON })),
+        h('span', null, x.page.title));
       }
       d.style.cssText = 'left:' + L.f2(q[0]) + '%;top:' + L.f2(q[1]) + '%;font-size:' + size + 'px';
-      if (x.type !== 'person') {
-        // Its name, beside it where there's room (names.js).
-        const id = 'pin:' + x.pin.id, nm = M.names.at.get(id), label = d.lastChild;
-        label.hidden = !nm;
-        if (nm) letter(label, M.names.items.get(id), nm.spot, 'lb nm mpin-label');
-      }
-      // A pawn's face looks after itself; its foot picks the pin. Any other pin is picked by
-      // its mark.
-      const px = q[0] / 100 * M.box.w, py = q[1] / 100 * M.box.h, person = x.type === 'person';
-      spots.push({ id: x.pin.id, x: px, y: py - (person ? 3 : 0), r: person ? 9 : 11 });
+      // Its name, beside it where there's room (names.js).
+      const id = 'pin:' + x.pin.id, nm = M.names.at.get(id), label = d.lastChild;
+      label.hidden = !nm;
+      if (nm) letter(label, M.names.items.get(id), nm.spot, 'lb nm mpin-label');
+      spots.push({ id: x.pin.id, x: q[0] / 100 * M.box.w, y: q[1] / 100 * M.box.h, r: 11 });
     });
     M.pinSpots = spots;
+  }
+
+  // Draws everyone on the map as pawns: each company's stands, and over them their faces (the
+  // person's portrait from the wiki, or their initial), ringed in their colours. Clicking a face
+  // opens their page; dragging it moves the pin. As people gather and part, faces glide to their new
+  // spots.
+  function drawCrowd(pct, inView, crowd, k) {
+    const { stands, faces } = M.el, seen = new Set(), px = (at) => { const q = pct(at); return [q[0] / 100 * M.box.w, q[1] / 100 * M.box.h]; };
+    crowd.forEach((c, i) => {
+      const q = pct(c.at), shown = inView(q, 16);
+      let d = stands.children[i];
+      if (!d) stands.append(d = h('div', { class: 'mpin' }, s('svg', { width: 2, height: 2, class: 'stand' }, s('path', { class: 'edge' }), s('path'), s('path', { class: 'feet' }))));
+      d.hidden = !shown;
+      if (shown) {
+        const lines = c.stands.map((st) => standLine(c, st, k)), key = c.faces.map((f) => f.id).join(' ') + c.dx + ' ' + c.dy, [edge, line, feet] = d.firstChild.children;
+        const up = lines.map(([x0, y0, x1, y1]) => 'M' + L.f1(x0) + ' ' + L.f1(y0) + 'L' + L.f1(x1) + ' ' + L.f1(y1 - c.size / 2)).join('');
+        if (line.getAttribute('d') !== up) for (const e of [edge, line]) e.setAttribute('d', up);
+        // (a stand on a town's dot, or a landmark, needs no foot)
+        feet.setAttribute('d', lines.map(([x0, y0], j) => (c.stands[j].r ? '' : 'M' + L.f1(x0 - 5.5) + ' ' + L.f1(y0) + 'a5.5 2.4 0 1 0 11 0a5.5 2.4 0 1 0 -11 0z')).join(''));
+        d.style.cssText = 'left:' + L.f2(q[0]) + '%;top:' + L.f2(q[1]) + '%' + (c.faces.length === 1 ? ';--pawn:' + inkOf(c.faces[0].x.page.id) : '');
+        if (d.dataset.key !== key) { if (d.dataset.key && !c.going && !M.paper) appear(d); d.dataset.key = key; }
+      }
+      for (const { id, x, dx, dy } of c.faces) {
+        let el = M.faceEls.get(id);
+        if (!shown) { if (el) { el.d.hidden = true; el.was = null; } seen.add(id); continue; }
+        seen.add(id);
+        const picked = !!(M.sel && M.sel.list === 'pins' && M.sel.id === id), face = portraitOf(x.page), key = [x.page.id, x.page.title, face].join('|');
+        if (!el || el.key !== key) {
+          if (el) el.d.remove();
+          const head = h('a', { class: 'pawn' + (face ? '' : ' no-face'), href: '#/wiki/page/' + x.page.id, tabindex: '-1', draggable: 'false', title: x.page.title + ': open the wiki page' },
+            face ? h('img', { src: face, alt: '', draggable: 'false' }) : h('span', null, initialOf(x.page.title)));
+          head.addEventListener('pointerdown', (e) => faceDown(e, id));
+          head.addEventListener('click', (e) => { if (e.detail) e.preventDefault(); }); // a click is handled by the map, a drag mustn't follow the link
+          M.faceEls.set(id, el = { key, was: null, d: h('div', { class: 'face' }, head, h('span', { class: 'pawn-name' }, x.page.title)) });
+          faces.append(el.d);
+        }
+        el.d.hidden = false;
+        el.d.classList.toggle('is-picked', picked);
+        el.d.classList.toggle('is-going', !!c.going);
+        el.d.style.cssText = 'left:calc(' + L.f2(q[0]) + '% + ' + L.f1(dx) + 'px);top:calc(' + L.f2(q[1]) + '% + ' + L.f1(dy) + 'px);--s:' + c.size + 'px;--up:' + L.f2(38 / c.size) + ';--pawn:' + inkOf(x.page.id);
+        const was = el.was;
+        el.was = { at: c.at, dx, dy };
+        // (someone on their way glides only when they set out or arrive: the way itself is drawn step by step)
+        if (was && !M.paper && !reduced.matches && (was.dx !== dx || was.dy !== dy || !c.going && (was.at[0] !== c.at[0] || was.at[1] !== c.at[1]))) {
+          const a = px(was.at), b = px(c.at), mx = a[0] + was.dx - b[0] - dx, my = a[1] + was.dy - b[1] - dy;
+          if (Math.hypot(mx, my) > 1) el.d.animate([{ transform: 'translate(' + L.f1(mx) + 'px,' + L.f1(my) + 'px)' }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+        }
+      }
+      // The foot of a stand picks the pin it's of, as a face does (one on a town's dot has none).
+      if (shown) for (const st of c.stands) if (!st.r) for (const f of c.faces) if (st.ids.includes(f.id)) { const p = px(f.x.at); M.pinSpots.push({ id: f.id, x: p[0], y: p[1] - 1, r: 9 }); }
+    });
+    for (let i = crowd.length; i < stands.children.length; i++) stands.children[i].hidden = true;
+    for (const [id, el] of M.faceEls) if (!seen.has(id)) { el.d.remove(); M.faceEls.delete(id); }
   }
 
   /* ---------- Towns ---------- */
@@ -1314,7 +1658,9 @@
         }
         const ruined = M.ruins.has(tw.id), picked = !!(M.sel && M.sel.list === 'shapes' && M.sel.id === tw.id);
         const name = tw.sh.name + (ruined ? ' (ruins)' : '');
-        const said = name + (tw.ring ? ', city' : ', town');
+        const mods = badgeOf(tw), was = btn.children[1], said = name + (tw.ring ? ', city' : ', town') + mods.map((id) => ', ' + window.Folk.MODS[id].name.toLowerCase()).join('');
+        if ((btn.dataset.mods || '') !== mods.join()) { if (was) was.remove(); if (mods.length) btn.append(modsBadge(mods)); btn.dataset.mods = mods.join(); }
+        if (mods.length) btn.children[1].style.top = 'calc(50% + ' + badgeBox(tw)[1] + 'px)';
         if (btn.getAttribute('aria-label') !== said) btn.setAttribute('aria-label', said);
         btn.setAttribute('aria-pressed', picked ? 'true' : 'false');
         btn.style.cssText = 'left:' + L.f2(q[0]) + '%;top:' + L.f2(q[1]) + '%;opacity:' + L.f2(op);
@@ -1456,7 +1802,7 @@
       else if (M.sel) select(null);
       return;
     }
-    if ((k === 'Delete' || k === 'Backspace') && M.sel) { e.preventDefault(); eraseItem(M.sel.list, M.sel.id); return; }
+    if ((k === 'Delete' || k === 'Backspace') && M.sel) { e.preventDefault(); if (M.sel.list !== 'own') eraseItem(M.sel.list, M.sel.id); return; }
     const pan = (dx, dy) => { e.preventDefault(); stopFly(); const v = view(); setCam({ x: M.cam.x + dx * v.vw, y: M.cam.y + dy * v.vh, z: M.cam.z }); };
     if (k === 'ArrowLeft') pan(-0.15, 0);
     else if (k === 'ArrowRight') pan(0.15, 0);
@@ -1585,7 +1931,7 @@
       return;
     }
     const hits = hitsAt(e.clientX, e.clientY, p.w0), hit = hits[0];
-    if (M.tool === 'erase') { if (hit) eraseItem(hit.list, hit.id); return; }
+    if (M.tool === 'erase') { if (hit && hit.list === 'own') App.toast('The town built that one itself. Draw something over it, and it makes way.'); else if (hit) eraseItem(hit.list, hit.id); return; }
     if (M.tool === 'pin') { if (!M.armed && hit && hit.list === 'pins') select('pins', hit.id); else openPin(p.w0); return; }
     if (M.tool === 'note') { if (hit && hit.list === 'notes') select('notes', hit.id); else openNote(p.w0); return; }
     if (hit) select(hit.list, hit.id, hits);
@@ -1600,6 +1946,8 @@
     const hit = planT(M.cam.z) < 0.5 ? hitsAt(e.clientX, e.clientY, w).find((x) => x.list === 'shapes') : null;
     const sh = hit ? shapeById(hit.id) : null;
     if (sh && A.isTown(sh)) { select('shapes', sh.id); flyTown(sh.id); return; }
+    const b = buildingAt(w);
+    if (b) return flyInto(b);
     flyTo(zoomTarget((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height, 2.5));
   }
 
@@ -1651,11 +1999,17 @@
     const add = (x) => { if (x && !out.some((y) => y.list === x.list && y.id === x.id)) out.push(x); };
     add(overlayHit(cx, cy));
     // (right on a town's dot or a landmark it's that, whatever is lettered up against it)
-    const dot = !city && M.layers.cities && M.W.towns.find((tw) => L.dist(w, tw.c) < dotOf(tw) * upp) || marksNow().find((g) => L.dist(w, g.c) < markPx(g) * 0.5 * upp);
+    const dot = !city && M.layers.cities && M.W.towns.find((tw) => { const b = badgeBox(tw); return L.dist(w, tw.c) < dotOf(tw) * upp || b && L.inBB([(w[0] - tw.c[0]) / upp, (w[1] - tw.c[1]) / upp], b, 1); }) || marksNow().find((g) => L.dist(w, g.c) < markPx(g) * 0.5 * upp);
     if (dot) add({ list: 'shapes', id: dot.id });
     add(nameHit(cx, cy));
+    // (one of the town's own buildings, over the district and the town it's in)
+    const b = city ? buildingAt(w) : null, own = () => { if (b) add(b.sh ? { list: 'shapes', id: b.sh.id } : { list: 'own', id: b.key }); };
     const reach = (x) => (x.sh.kind === 'landmark' ? markPx(x) * 0.65 * upp : city ? x.r : Math.max(x.r * 0.8, 16 * upp));
-    for (const sh of A.shapesAt(M.W, w, { tol: 7 * upp, city, reach, towns: M.layers.cities, lines: M.layers.borders, countries: M.layers.countries })) add({ list: 'shapes', id: sh.id });
+    for (const sh of A.shapesAt(M.W, w, { tol: 7 * upp, city, reach, towns: M.layers.cities, lines: M.layers.borders, lanes: M.layers.lanes, under: M.layers.under, countries: M.layers.countries })) {
+      if (A.isTown(sh) || sh.kind === 'district') own();
+      add({ list: 'shapes', id: sh.id });
+    }
+    own();
     return out;
   }
 
@@ -1695,7 +2049,7 @@
   function openChooser() {
     const pd = M.pending;
     if (M.panel) M.panel.el.remove();
-    const sug = A.suggest(pd, M.W);
+    const sug = A.suggest(Object.assign({}, pd, { under: M.layers.under }), M.W);
     const tw = pd.town ? M.W.towns.find((x) => x.id === pd.town) : null;
     const note = pd.level === 'city' ? 'Inside ' + (tw ? tw.sh.name : 'the town') + '. It joins the street map.'
       : pd.closed ? 'A closed shape. The map can grow it into any of these. A region is a stretch of land, like a valley. A country is who rules it: its colour lies over the land.' : 'An open line. The map can ink it as any of these.';
@@ -1756,6 +2110,7 @@
       M.data.shapes.push(r.item);
       findYears();
       select('shapes', r.item.id);
+      if (pd.level === 'city' && A.UNDER.includes(kind)) setUnder(true); // (what you drew is down there)
       redraw('world', 'side', 'time');
     } catch (e) {
       App.toast(e.message);
@@ -1868,6 +2223,81 @@
       oninput: (e) => setD('selLine', L.pathOf(L.catmull(made(Number(e.target.value)).pts, true, 1), true, L.f2)),
       onchange: (e) => { const v = Number(e.target.value); remakeTown(sh, made(v), 'Made ' + describe('shapes', sh) + (v > now ? ' bigger.' : ' smaller.')); }
     }));
+  }
+
+  /* ---------- Who lives in a town, and what's happened to it (folk.js) ---------- */
+
+  // The wiki's races as they were made, and then the ones you've only named on the map: each has the
+  // same colour wherever it lives, as far as the colours go.
+  function racesKnown() {
+    const all = [...M.pages.values()].filter((p) => p.category === 'races').sort((a, b) => String(a.made).localeCompare(String(b.made))).map((p) => ({ page: p, name: p.title }));
+    for (const sh of M.data.shapes) for (const r of (sh.people && sh.people.races) || []) if (!racePage(r) && !all.some((x) => !x.page && sameName(x.name, r.name))) all.push({ page: null, name: r.name });
+    return all;
+  }
+  const sameName = (a, b) => window.Wiki.norm(a) === window.Wiki.norm(b);
+  const racePage = (r) => (r.page && M.pages.get(r.page)) || [...M.pages.values()].find((p) => p.category === 'races' && (sameName(p.title, r.name) || p.aliases.some((a) => sameName(a, r.name)))) || null;
+  const raceName = (r) => { const p = racePage(r); return p ? p.title : r.name; };
+  function raceHue(r, known) {
+    const p = racePage(r), i = known.findIndex((x) => (p ? x.page && x.page.id === p.id : !x.page && sameName(x.name, r.name)));
+    return i >= 0 && i < 8 ? 'var(--race-' + (i + 1) + ')' : 'var(--race-more)';
+  }
+
+  function peopleBlock(sh) {
+    const F = window.Folk, p = F.peopleOf(sh, M.year), who = F.racesOf(sh, p.now), known = racesKnown(), mine = (sh.people && sh.people.races) || [], part = (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + '%';
+    const set = (more) => save('shapes', sh.id, { people: Object.assign({ count: sh.people ? sh.people.count : null, races: mine }, more) }).then(() => redraw('side'));
+    const seg = (color, name, r) => h('span', { style: 'flex:' + Math.max(r.part, 0.6) + ' 0 0;background:' + color, title: name + ': ' + part(r.part) + ', about ' + F.say(r.count) });
+    const add = (name) => {
+      const said = name.trim();
+      if (!said || mine.some((r) => sameName(raceName(r), said))) return;
+      // (it takes what's left, or some of the biggest share)
+      const page = racePage({ name: said }), rest = 100 - mine.reduce((n, r) => n + r.part, 0), races = mine.map((r) => Object.assign({}, r));
+      if (rest < 1 && races.length) { const big = races.reduce((a, b) => (b.part > a.part ? b : a)); big.part = Math.max(1, big.part - 10); }
+      set({ races: races.concat({ page: page ? page.id : null, name: page ? page.title : said, part: rest >= 1 ? Math.round(rest) : 10 }) });
+    };
+    const field = h('input', { class: 'field', type: 'text', list: 'race-names', maxlength: '120', placeholder: mine.length ? 'Another race' : 'Which race lives here?', 'aria-label': 'Add a race', 'data-focus': 'race-new',
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); add(e.target.value); } } });
+    return h('section', { class: 'folk', 'aria-labelledby': 'folk-h' },
+      h('h3', { class: 'folk-h', id: 'folk-h' }, 'People'),
+      h('p', { class: 'folk-n' }, h('strong', null, (p.given && !p.mods.length ? '' : 'About ') + F.say(p.now)), h('span', { class: 'muted' }, p.mods.length ? (M.year != null ? ' in ' + M.year : ' now') + ', ' + (p.given ? '' : 'about ') + F.say(p.usual) + ' in ordinary times' : p.given ? ', as you said' : ', from its size')),
+      who.races.length ? h('div', { class: 'folk-bar', role: 'img', 'aria-label': who.races.map((r) => raceName(r) + ' ' + part(r.part)).concat(who.others ? ['others ' + part(who.others.part)] : []).join(', ') },
+        who.races.map((r) => seg(raceHue(r, known), raceName(r), r)), who.others ? seg('var(--race-more)', 'Others', who.others) : null) : null,
+      mine.length ? h('ul', { class: 'folk-list plain' }, mine.map((r, i) => {
+        const page = racePage(r), shown = who.races.find((x) => x.name === r.name);
+        return h('li', null, h('span', { class: 'sw', style: 'background:' + raceHue(r, known), 'aria-hidden': 'true' }),
+          h('span', { class: 'folk-who' }, page ? h('a', { href: '#/wiki/page/' + page.id }, page.title) : r.name, h('span', { class: 'muted' }, 'about ' + F.say(shown ? shown.count : 0)),
+            page ? null : h('button', { type: 'button', class: 'linkish', title: 'Make a page for them in the wiki’s Races', onclick: () => pageForRace(r.name) }, 'Make a page')),
+          h('input', { class: 'field', type: 'number', min: '0', max: '100', step: 'any', value: String(r.part), 'aria-label': 'What part of a hundred are ' + raceName(r), 'data-focus': 'race-' + i,
+            onchange: (e) => { const v = Number(e.target.value); if (e.target.value === '' || !(v >= 0 && v <= 100)) { e.target.value = String(r.part); return App.toast('A share goes from 0 to 100.'); } set({ races: mine.map((x, j) => (j === i ? Object.assign({}, x, { part: v }) : x)) }); } }), h('span', { class: 'muted', 'aria-hidden': 'true' }, '%'),
+          h('button', { type: 'button', class: 'folk-x', 'aria-label': 'Take ' + raceName(r) + ' off the list', onclick: () => set({ races: mine.filter((x, j) => j !== i) }) }, '×'));
+      }), who.others ? h('li', null, h('span', { class: 'sw', style: 'background:var(--race-more)', 'aria-hidden': 'true' }), h('span', { class: 'folk-who' }, 'Others', h('span', { class: 'muted' }, 'about ' + F.say(who.others.count))), h('span', { class: 'folk-rest' }, part(who.others.part))) : null) : null,
+      who.over ? h('p', { class: 'small' }, 'These come to ' + part(who.over) + ', so each counts as its share of that.') : null,
+      h('div', { class: 'folk-add' }, field, h('button', { type: 'button', class: 'btn btn-s', onclick: () => add(field.value) }, 'Add')),
+      h('datalist', { id: 'race-names' }, known.filter((x) => !mine.some((r) => sameName(raceName(r), x.name))).map((x) => h('option', { value: x.name }))),
+      h('label', { class: 'sel-field' }, 'How many, in ordinary times', h('input', { class: 'field', type: 'number', min: '0', step: '1', value: p.given ? String(p.usual) : '', placeholder: 'About ' + F.say(F.fromSize(sh)) + ', by its size', 'data-focus': 'folk-count',
+        onchange: (e) => { const v = e.target.value.trim(); if (v !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 1e9)) { e.target.value = p.given ? String(p.usual) : ''; return App.toast('Give a whole number, or leave it empty to go by its size.'); } set({ count: v === '' ? null : Number(v) }); } })));
+  }
+  async function pageForRace(name) {
+    try {
+      await App.api('POST', '/api/wiki', { title: name, category: 'races' });
+      if (!M) return;
+      await reload();
+      App.toast(name + ' has a page in the wiki’s Races now.');
+    } catch (e) { App.toast(e.message); }
+  }
+
+  function modsBlock(sh) {
+    const F = window.Folk, mine = sh.mods || [], on = new Set(F.modsIn(sh, M.year)), set = (mods) => save('shapes', sh.id, { mods: mods.length ? mods : null }).then(() => { findYears(); redraw('world', 'side', 'time'); });
+    const change = (i, more) => set(mine.map((m, j) => (j === i ? Object.assign({}, m, more) : m)));
+    const year = (m, i, key, label) => h('input', { class: 'field', type: 'number', step: '1', placeholder: label, 'aria-label': F.MODS[m.id].name + ', ' + label.toLowerCase(), value: m[key] == null ? '' : String(m[key]), 'data-focus': 'mod-' + i + key,
+      onchange: (e) => { const v = yearIn(e.target); if (v === undefined) return badYear(); change(i, { [key]: v }); } });
+    return h('section', { class: 'folk', 'aria-labelledby': 'mods-h' },
+      h('h3', { class: 'folk-h', id: 'mods-h' }, 'What’s happened to it'),
+      mine.length ? h('ul', { class: 'folk-mods plain' }, mine.map((m, i) => h('li', { class: on.has(m) ? null : 'is-past' },
+        h('div', { class: 'mod-h' }, modIcon(m.id), h('span', { class: 'mod-n' }, F.MODS[m.id].name), h('select', { class: 'field', 'aria-label': 'How much', 'data-focus': 'mod-' + i + 'much', onchange: (e) => change(i, { much: Number(e.target.value) }) },
+          [1, 2, 3].map((n) => h('option', { value: String(n), selected: n === (m.much || 2) }, F.muchWords(m.id)[n]))), h('button', { type: 'button', class: 'folk-x', 'aria-label': 'Take off ' + F.MODS[m.id].name, onclick: () => set(mine.filter((x, j) => j !== i)) }, '×')),
+        h('div', { class: 'mod-y' }, year(m, i, 'from', 'From'), h('span', { class: 'muted', 'aria-hidden': 'true' }, 'to'), year(m, i, 'until', 'Until'))))) : null,
+      pickList('mods', mine.length ? 'Something else' : 'Nothing out of the ordinary', null, h('div', { class: 'grounds' }, Object.keys(F.MODS).map((id) => h('button', { type: 'button', class: 'ground', title: F.MODS[id].does, 'data-focus': 'mods-' + id,
+        onclick: () => { M.open.delete('mods'); set(mine.concat({ id, much: 2, from: null, until: null })); } }, modIcon(id), h('span', null, F.MODS[id].name))))));
   }
 
   // The pin panel: which wiki page to pin here, and from which year.
@@ -2065,6 +2495,8 @@
       text = page ? 'Click where ' + page.title + ' is' + (M.year != null && isPerson(page) && M.data.pins.some((q) => q.page === page.id) ? ' in ' + M.year : '') + '. Escape stops.'
         : 'Click the map to pin someone or something from the wiki.';
     } else if (M.tool === 'note') text = 'Click the map to write a pencil note.';
+    else if (M.here && M.inNow.list.length) text = 'Click a building to name it or its rooms. Zoom out for the streets.';
+    else if (M.here) text = M.layers.under ? 'What’s under the streets. Zoom in on a building for its cellar.' : 'Double-click a building to see its rooms. Click it to name it.';
     else text = 'Drag to move, scroll to zoom. Click something, or its name, to select it. Double-click a town to see its streets.';
     if (hint.textContent !== text) hint.textContent = text;
     hint.hidden = !M.el.toast.hidden;
@@ -2137,7 +2569,7 @@
       M.pages = new Map(data.pages.map((pg) => [pg.id, pg]));
       M.worlds = new Map(data.worlds.map((w) => [w.id, w]));
       if (!M.worlds.has(M.world)) setWorld(HOME_ID);
-      if (M.sel && !M.data[M.sel.list].some((x) => x.id === M.sel.id)) M.sel = null;
+      if (M.sel && M.sel.list !== 'own' && !M.data[M.sel.list].some((x) => x.id === M.sel.id)) M.sel = null;
       if (M.fix && !shapeById(M.fix.id)) endFix();
       if (M.sky && M.sky.sel && !M.data.constellations.some((x) => x.id === M.sky.sel)) M.sky.sel = null;
       findYears();
@@ -2265,7 +2697,7 @@
     const ys = [];
     if (M.data.years) ys.push(M.data.years[0], M.data.years[1]);
     for (const q of M.data.pins) if (q.year != null) ys.push(q.year);
-    for (const sh of M.data.shapes) { if (sh.from != null) ys.push(sh.from); if (sh.until != null) ys.push(sh.until + 1); }
+    for (const sh of M.data.shapes) for (const x of [sh].concat(sh.mods || [])) { if (x.from != null) ys.push(x.from); if (x.until != null) ys.push(x.until + 1); }
     if (!ys.length) { M.span = null; M.year = null; return; }
     let lo = Math.min(...ys), hi = Math.max(...ys);
     if (lo === hi) { lo -= 1; hi += 1; }
@@ -2434,6 +2866,7 @@
       h('h2', { id: 'layers-h', class: 'h2' }, 'Layers'),
       LAYERS.map(([id, label]) => h('label', { class: 'layer' },
         h('input', { type: 'checkbox', checked: !!M.layers[id], 'data-focus': 'layer-' + id, onchange: () => {
+          if (id === 'under') return setUnder(!M.layers.under);
           M.layers[id] = !M.layers[id];
           keep.set(localStorage, 'wpt-map-layers', M.layers);
           redraw('pins');
@@ -2512,8 +2945,10 @@
   }
 
   function drawCard() {
-    const card = M.el.card, sel = M.sel;
-    const item = sel ? M.data[sel.list].find((x) => x.id === sel.id) : null;
+    const card = M.el.card, own = M.sel && M.sel.list === 'own' ? ownBy(M.sel.id) : null;
+    if (own && own.sh) M.sel = { list: 'shapes', id: own.sh.id }; // (named since)
+    else if (own) return card.replaceChildren(...ownCard(own));
+    const sel = M.sel, item = sel && sel.list !== 'own' ? M.data[sel.list].find((x) => x.id === sel.id) : null;
     if (!item) {
       card.replaceChildren(
         h('h2', { id: 'sel-h', class: 'h2' }, 'Sketch, then say what it is'),
@@ -2526,26 +2961,72 @@
     else card.replaceChildren(...noteCard(item));
   }
 
+  // What else was where you clicked: what this lies in, or on, or under.
+  function alsoHere(but) {
+    const also = (M.others || []).filter((x) => x.list === 'shapes' && x.id !== but).map((x) => shapeById(x.id)).filter(Boolean).slice(0, 6);
+    return also.length ? h('p', { class: 'sel-also' }, h('span', { class: 'muted' }, 'Also here:'), also.map((o, i) => h('button', {
+      type: 'button', class: 'linkish', 'data-focus': 'also-' + i, onclick: () => select('shapes', o.id, M.others)
+    }, nameOf(o), hasOwnName(o) ? h('span', { class: 'muted' }, ' (' + K[o.kind].name.toLowerCase() + ')') : null))) : null;
+  }
+  // The card of one of a town's own buildings: naming it, or saying anything else of it, makes it yours.
+  function ownCard(b) {
+    const what = buildingName(b), name = h('input', {
+      class: 'field', type: 'text', maxlength: '120', placeholder: 'Give it a name', value: M.sel.typed || '', 'data-focus': 'name',
+      oninput: (e) => { M.sel.typed = e.target.value; M.el.card.querySelector('#sel-h').textContent = e.target.value.trim() || what; },
+      onchange: (e) => { if (e.target.value.trim()) keepOwn(b, { name: e.target.value.trim() }); }
+    });
+    return [
+      h('div', { class: 'sel-head' }, h('h2', { id: 'sel-h' }, M.sel.typed && M.sel.typed.trim() || what)),
+      h('p', { class: 'sel-kind' }, 'One of the buildings the map gave ' + nameOf(shapeById(b.tw.id)) + '.'),
+      alsoHere(), h('label', { class: 'sel-field' }, 'Name', name),
+      h('p', { class: 'small' }, 'Naming it moves nothing: the streets stay as they are.'),
+      whatPicks(b, null), roomFields(b), lookIn(b)
+    ].filter(Boolean);
+  }
+  // What a building is: for a house, who works there, too. One of the town's own that's to be another kind of building is built anew in its place, as one you drew.
+  function whatPicks(b, sh) {
+    const house = b.type === 'house', front = house ? (In.layout(asBuilt(b)).get(0) || []).find((o) => In.TRADES.includes(o.kind)) : null, trade = front ? front.kind : 'home';
+    const list = (house ? [['home', 'A home']].concat(In.TRADES.map((id) => [id, In.ROOMS[id].name])).map(([id, name]) => ['trade:' + id, name]) : []).concat(Object.keys(A.BUILDINGS).filter((id) => id !== 'house' || !house).map((id) => [id, A.BUILDINGS[id].name]));
+    const pick = async (id) => {
+      if (id.startsWith('trade:')) return keepOwn(b, { trade: id.slice(6) });
+      if (id === b.type) return;
+      if (sh && !b.given) { await save('shapes', sh.id, { mark: id }); return redraw('world', 'side'); }
+      const pts = A.round(L.rect(b.at, b.w, b.d, b.ang));
+      if (sh) return remakeAs(sh, 'building', { gen: null, mark: id, trade: null, rooms: null, pts });
+      return keepOwn(b, { gen: null, mark: id });
+    };
+    return pickList('mark', 'What it is', [buildingIcon(b.type), h('span', null, house ? (front ? In.ROOMS[trade].name : 'A home') : A.BUILDINGS[b.type].name)], picks('building', list, house ? 'trade:' + trade : b.type, pick, (id) => buildingIcon(id.startsWith('trade:') ? 'house' : id)));
+  }
+  // The names of the rooms on the floor you're looking at, each yours to change.
+  function roomFields(b) {
+    const floor = M.layers.under ? -1 : M.floor, I = In.inside(asBuilt(b), floor);
+    if (!I) return null;
+    return h('details', { class: 'sel-ground sel-rooms', open: M.open.has('rooms'), ontoggle: (e) => { if (M) M.open[e.currentTarget.open ? 'add' : 'delete']('rooms'); } },
+      h('summary', { 'data-focus': 'rooms-open' }, h('span', { class: 'muted' }, 'Its rooms'), h('span', null, In.FLOORS[floor])),
+      I.rooms.map((r) => h('input', {
+        class: 'field', type: 'text', maxlength: '80', placeholder: r.name, 'aria-label': r.name + ', its name', value: (b.sh && b.sh.rooms && b.sh.rooms[r.key]) || '', 'data-focus': 'room-' + r.key,
+        onchange: (e) => { const rooms = Object.assign({}, b.sh && b.sh.rooms), to = e.target.value.trim(); if (to) rooms[r.key] = to; else delete rooms[r.key]; keepOwn(b, { rooms: Object.keys(rooms).length ? rooms : null }); }
+      })));
+  }
+  const isInside = (b) => !!M.inNow.here && M.inNow.here.key === b.key;
+  const lookIn = (b) => h('button', { type: 'button', class: 'btn btn-p sel-zoom', 'data-look-in': b.key, 'data-focus': 'look-in', onclick: () => (isInside(b) ? flyTown(b.tw.id) : flyInto(b)) }, isInside(b) ? 'Back to the street map' : 'Look inside');
+
   function shapeCard(sh) {
+    const built = builtAs(sh), given = A.isGiven(sh);
     const page = sh.page && M.pages.get(sh.page);
     const town = sh.town ? shapeById(sh.town) : null;
     const state = A.alive(sh, M.year);
     const land = sh.kind === 'land' && sh.level === 'world', grewWith = sh.gen && sh.gen !== 'world' && sh.gen !== 'poles' ? shapeById(sh.gen) : null;
     const claude = sh.by === 'claude', mark = sh.kind === 'landmark' ? A.landmarkOf(sh).mark : null, stands = sh.kind === 'building' ? A.buildingOf(sh) : null, setMark = (id) => save('shapes', sh.id, { mark: id }).then(() => redraw('world', 'side'));
-    const how = grewWith ? ', grown with ' + nameOf(grewWith) : sh.gen ? (claude ? ', grown by the map for Claude' : ', grown by the map')
+    const how = given ? ', one of the buildings the map gave ' + nameOf(town) : grewWith ? ', grown with ' + nameOf(grewWith) : sh.gen ? (claude ? ', grown by the map for Claude' : ', grown by the map')
       : sh.sketch ? (claude ? ', grown from Claude’s sketch' : ', grown from your sketch') : claude ? ', drawn by Claude' : '';
     const out = [
       h('div', { class: 'sel-head' }, h('h2', { id: 'sel-h' }, nameOf(sh)), h('span', { class: 'chip ' + (sh.canon ? 'c-canon' : 'c-draft') }, sh.canon ? 'Canon' : 'Draft')),
-      h('p', { class: 'sel-kind' }, (mark && mark !== 'other' ? A.MARKS[mark].name + ', a landmark' : stands && stands !== 'other' ? A.BUILDINGS[stands].name : K[sh.kind].name) + how + (town ? ', on the street map of ' + nameOf(town) : '') +
+      h('p', { class: 'sel-kind' }, (mark && mark !== 'other' ? A.MARKS[mark].name + ', a landmark' : stands && stands !== 'other' ? A.BUILDINGS[stands].name : K[sh.kind].name) + how + (town && !given ? ', on the street map of ' + nameOf(town) : '') +
         (state === 'ruin' ? '. In ruins in ' + M.year : state === 'no' ? '. Not on the map in ' + M.year : ''))
     ];
-    // What else was where you clicked: what this lies in, or on, or under.
-    const also = (M.others || []).filter((x) => x.list === 'shapes' && x.id !== sh.id).map((x) => shapeById(x.id)).filter(Boolean).slice(0, 6);
-    if (also.length) {
-      out.push(h('p', { class: 'sel-also' }, h('span', { class: 'muted' }, 'Also here:'), also.map((o, i) => h('button', {
-        type: 'button', class: 'linkish', 'data-focus': 'also-' + i, onclick: () => select('shapes', o.id, M.others)
-      }, nameOf(o), hasOwnName(o) ? h('span', { class: 'muted' }, ' (' + K[o.kind].name.toLowerCase() + ')') : null))));
-    }
+    const also = alsoHere(sh.id);
+    if (also) out.push(also);
     if (page) {
       out.push(h('p', { class: 'sel-named' }, 'Named by its wiki page. To rename it, rename ', h('a', { href: '#/wiki/page/' + page.id }, page.title), '.'));
     } else {
@@ -2572,7 +3053,7 @@
         onchange: (e) => save('shapes', sh.id, { amount: Number(e.target.value) / 100 })
       })));
     }
-    if (A.isTown(sh) && state !== 'no') out.push(sizeSlider(sh));
+    if (A.isTown(sh) && state !== 'no') out.push(sizeSlider(sh), peopleBlock(sh), modsBlock(sh));
     if (sh.level === 'world' && A.GROUNDED.includes(sh.kind)) {
       const said = A.groundNamed(sh.name), set = (id) => save('shapes', sh.id, { terrain: id }).then(() => redraw('world', 'side'));
       const auto = sh.kind === 'terrain' ? null : said ? A.GROUNDS[said].name.toLowerCase() + ', from its name' : sh.kind === 'forest' || sh.kind === 'marsh' ? 'what grows there' : 'from the climate there';
@@ -2589,11 +3070,19 @@
       out.push(pickList('tint', 'Colour', [now ? swatch(now, 'c') : null, h('span', null, sh.tint ? A.TINTS[sh.tint] : 'Automatic')], picks('tint', Object.entries(A.TINTS), sh.tint || null, set, (id) => swatch(id, 'c'), 'unlike its neighbours’')));
     }
     if (mark) out.push(pickList('mark', 'What it is', [markIcon(mark), h('span', null, A.MARKS[mark].name)], markPicks(mark, setMark)));
-    if (stands) out.push(pickList('mark', 'What it is', [buildingIcon(stands), h('span', null, A.BUILDINGS[stands].name)], buildingPicks(stands, setMark)));
+    if (built) out.push(whatPicks(built, sh), roomFields(built));
+    else if (stands && !given) out.push(pickList('mark', 'What it is', [buildingIcon(stands), h('span', null, A.BUILDINGS[stands].name)], buildingPicks(stands, setMark)));
+    else if (given) out.push(h('p', { class: 'small' }, 'The town’s been laid out again since, and nothing stands here now.'));
     const tw = A.isTown(sh) && M.W ? M.W.towns.find((x) => x.id === sh.id) : null, asCity = sh.kind === 'region' && sh.closed && Math.abs(L.area(sh.pts)) < 5000;
     if (tw) {
       const now = A.heartIn(tw), named = (id) => (id === 'square' ? 'Open square' : A.BUILDINGS[id].name), left = A.heartIn(Object.assign({}, tw, { sh: Object.assign({}, sh, { mark: null }) }));
       out.push(pickList('heart', 'In the middle', [buildingIcon(now), h('span', null, named(now))], buildingPicks(sh.mark || null, setMark, named(left).toLowerCase())));
+      if (M.layers.under) {
+        const likely = A.drained(Object.assign({}, tw, { sh: Object.assign({}, sh, { sewers: null }) }));
+        out.push(h('label', { class: 'sel-field' }, 'Sewers', h('select', {
+          class: 'field', 'data-focus': 'sewers', onchange: (e) => save('shapes', sh.id, { sewers: { yes: true, no: false }[e.target.value] ?? null }).then(() => redraw('world', 'side'))
+        }, [['', (likely ? 'Yes' : 'None') + ', for its size'], ['yes', 'Yes'], ['no', 'None']].map(([v, text]) => h('option', { value: v, selected: v === (sh.sewers == null ? '' : sh.sewers ? 'yes' : 'no') }, text)))));
+      }
     }
     out.push(h('div', { class: 'row sel-actions' },
       tw && !tw.ring ? h('button', {
@@ -2617,22 +3106,26 @@
       // (a small district, and one that has a building's name, could be that building)
       sh.kind === 'square' || (sh.kind === 'district' && (Math.abs(L.area(sh.pts)) < 60 || A.buildingNamed(sh.name))) ? h('button', {
         type: 'button', class: 'btn', 'data-focus': 'to-building', title: 'One great building, drawn from above', onclick: () => remakeAs(sh, 'building')
-      }, 'Make it a building') : stands ? h('button', {
+      }, 'Make it a building') : given && !built ? h('button', {
+        type: 'button', class: 'btn', 'data-focus': 'to-built', title: 'As one you drew, and the houses round it make way', onclick: () => remakeAs(sh, 'building', { gen: null })
+      }, 'Build it here') : stands && !given ? h('button', {
         type: 'button', class: 'btn', 'data-focus': 'to-district', title: 'A part of the town, with streets and houses of its own', onclick: () => remakeAs(sh, 'district')
       }, 'Make it a district') : null,
       land && !sh.gen && !sh.sketch ? h('button', {
         type: 'button', class: 'btn btn-p', 'data-focus': 'grow-land', title: 'Grow a real coast from your sketch, with islands off it, and rivers, lakes, mountains and forests on it', onclick: () => growLand(sh, false)
       }, 'Make it realistic') : null,
-      A.EDGES[sh.kind] && state !== 'no' ? h('button', {
+      A.EDGES[sh.kind] && state !== 'no' && !given ? h('button', {
         type: 'button', class: 'btn', 'data-focus': 'fix', title: 'Draw a part of it again, and the rest stays as it is', onclick: () => (M.fix ? endFix() : startFix(sh))
       }, M.fix ? 'Done redrawing' : fixLabel(sh)) : null,
       REROLL.has(sh.kind) ? h('button', { type: 'button', class: 'btn', 'data-focus': 'reroll', onclick: () => (land && sh.sketch ? growLand(sh, true) : reroll(sh)) }, 'Another version') : null,
+      built ? h('button', { type: 'button', class: 'btn', 'data-focus': 'reroll', title: 'Other rooms, or the same with other things in them', onclick: () => save('shapes', sh.id, { ver: (sh.ver || 0) + 1 }).then(() => redraw('world', 'side')) }, 'Another inside') : null,
       land && sh.sketch ? h('button', { type: 'button', class: 'btn', 'data-focus': 'unsketch', onclick: () => ungrowLand(sh) }, claude ? 'Back to Claude’s sketch' : 'Back to my sketch') : null,
       h('button', { type: 'button', class: 'btn', 'data-focus': 'canon', onclick: () => save('shapes', sh.id, { canon: !sh.canon }).then(() => redraw('world', 'side')) }, sh.canon ? 'Make it a draft' : 'Make canon'),
       M.W && HOLDS.test(sh.kind) && heldBy(sh).some((x) => x.id !== sh.id && !x.canon) ? h('button', {
         type: 'button', class: 'btn', 'data-focus': 'canon-in', title: withAll(sh) + ', at once', onclick: () => openCanon(sh.id)
       }, 'Make all in it canon…') : null,
-      h('button', { type: 'button', class: 'btn btn-red', onclick: () => eraseItem('shapes', sh.id) }, 'Erase')));
+      h('button', { type: 'button', class: 'btn btn-red', onclick: () => eraseItem('shapes', sh.id) }, given ? 'Forget its name' : 'Erase')));
+    if (built) out.push(lookIn(built));
     if (A.isTown(sh)) {
       out.push(h('button', {
         type: 'button', class: 'btn btn-p sel-zoom', 'data-zoom-town': sh.id, 'data-focus': 'zoom',
@@ -2657,7 +3150,7 @@
       }
     }));
     out.push(h('div', { class: 'sel-years' }, yearField('from', 'First year'), yearField('until', 'Last year')),
-      h('p', { class: 'small' }, A.isTown(sh) ? 'Empty for always. After its last year, a ' + sh.kind + ' is shown in ruins.' : 'Empty for always. Outside its years it’s off the map.'));
+      h('p', { class: 'small' }, A.isTown(sh) ? 'Empty for always. After its last year, a ' + sh.kind + ' is shown in ruins.' : given ? 'Empty for always. Outside its years it goes without its name.' : 'Empty for always. Outside its years it’s off the map.'));
     if (sh.kind !== 'pencil') out.push(wikiLink(sh, page));
     return out;
   }
@@ -2673,7 +3166,7 @@
       type: 'button', class: 'ground' + (more ? ' is-auto' : ''), 'aria-pressed': now === id ? 'true' : 'false', 'data-focus': set + '-' + (id || 'auto'), onclick: () => pick(id)
     }, picture(id), h('span', null, name, more ? h('span', { class: 'muted' }, ' ' + more) : null));
     // (a soft hyphen, where a long name may be broken: Ware-houses, on the narrow card at the side)
-    return h('div', { class: 'grounds' }, auto ? one(null, 'Automatic', '(' + auto + ')') : null, all.map(([id, name]) => one(id, name.replace(/([a-z]{3})(house|yard)/, '$1\u00ad$2'))));
+    return h('div', { class: 'grounds' }, auto ? one(null, 'Automatic', '(' + auto + ')') : null, all.map(([id, name]) => one(id, name.replace(/([a-z]{3})(house|yard|maker|cary|age\b)/, '$1\u00ad$2'))));
   }
   // (a dot of a kind of ground's colour, or with set c, a country's)
   const swatch = (id, set) => h('span', { class: 'sw' + (id ? '' : ' sw-auto' + (set || '')), style: id ? 'background:var(--' + (set || 'g') + '-' + id + ')' : null, 'aria-hidden': 'true' });
@@ -2729,10 +3222,10 @@
 
   // The sorts of thing on a map, to make canon a sort at a time.
   const SORTS = [
-    ['land', 'Lands, mountains, water and forests', /^(land|mountains|lake|river|forest|marsh|terrain)$/],
+    ['land', 'Lands, mountains, rivers and forests', /^(land|mountains|lake|river|forest|marsh|terrain)$/],
     ['rule', 'Countries, regions and borders', /^(country|region|border)$/],
     ['place', 'Cities, towns and landmarks', /^(city|town|landmark)$/],
-    ['road', 'Roads', /^road$/],
+    ['road', 'Roads, tunnels, waterways and shipping lanes', /^(road|tunnel|waterway|shipping)$/],
     ['street', 'What’s on the street maps', null],
     ['pencil', 'What you left in pencil', /^pencil$/]
   ];
@@ -2852,13 +3345,13 @@
       tool: 'move', sel: null, selLines: null, panel: null, pending: null, fix: null, ptr: null, playing: 0,
       names: of === 'view' && was.names ? Object.assign({}, was.names, { key: '' }) : null, // (what's on the screen has its names where they are there)
       el: {}, W: null, win: null, gl: null, net: null, painted: null, nations: [], peakEls: [], planKey: '', slopeKey: '', colors: null, colorKey: '',
-      routes: new Map(), worldCache: new Map(), nameEls: new Map(), noteEls: new Map(), townEls: new Map(), markEls: new Map(), need: new Set()
+      crowd: null, faceEls: new Map(), routes: new Map(), worldCache: new Map(), nameEls: new Map(), noteEls: new Map(), townEls: new Map(), markEls: new Map(), insides: new Map(), inNow: { key: '', list: [], here: null }, need: new Set()
     });
     let sheet = null;
     try {
       build();
       const el = M.el;
-      el.box.replaceChildren(el.svg, el.words, el.townLayer, el.probe, el.box.querySelector('.map-plate'), el.box.querySelector('.compass'));
+      el.box.replaceChildren(el.svg, el.words, el.townLayer, el.crowd, el.probe, el.box.querySelector('.map-plate'), el.box.querySelector('.compass'));
       sheet = h('div', { class: 'atlas map-paper', 'aria-hidden': 'true', style: 'color-scheme:' + (dark ? 'dark' : 'light') }, el.box, title ? el.title = h('div', { class: 'sheet-title' }, title) : null);
       was.el.box.closest('.atlas').after(sheet);
       drawWorld();
@@ -2920,25 +3413,18 @@
     ctx.fillStyle = 'rgba(' + [r, g, b].map((c) => Math.round(255 * (1.055 * Math.pow(c, 1 / 2.4) - 0.055))) + ',' + a / 2 + ')';
     ctx.fillRect(0, 0, w, high);
 
-    // The names, your notes, and the pins: faces with their names (there's no pointing at one here).
+    // The names, your notes and the pins.
     for (const [id, d] of M.nameEls) if (!d.hidden) name(d, M.names.at.get(id));
     for (const n of M.data.notes) {
       const d = M.noteEls.get(n.id), at = spot(n.at);
       if (d && !d.hidden) Paper.words(ctx, d, at[0], at[1] - num(getComputedStyle(d).fontSize) * 0.2, { turn: -4, from: 'left' });
     }
-    const pins = el.words.querySelectorAll(':scope > .mpin');
-    pinsOut(k).forEach((x, i) => {
-      const d = pins[i], id = 'pin:' + x.pin.id, nm = M.names.at.get(id), label = d.lastChild;
-      if (d.hidden) return;
-      picture(d.firstChild);
-      if (x.type === 'person') {
-        const head = d.querySelector('.pawn'), at = where(head).mid, face = pics.get(portraitOf(x.page));
-        if (!face) { head.classList.add('no-face'); fill(head, h('span', null, initialOf(x.page.title))); }
-        Paper.disc(ctx, head, at[0], at[1], { pic: face });
-        if (!face) Paper.words(ctx, head.firstChild, at[0], at[1]);
-        if (nm) letter(label, M.names.items.get(id), nm.spot, 'lb nm');
-      }
-      if (nm) name(label, nm);
+    const pins = el.words.querySelectorAll(':scope > .mpin'), out = pinsOut(k);
+    out.pins.forEach((x, i) => {
+      if (pins[i].hidden) return;
+      picture(pins[i].firstChild);
+      const nm = M.names.at.get('pin:' + x.pin.id);
+      if (nm) name(pins[i].lastChild, nm);
     });
 
     // The towns' dots and the landmarks' pictures.
@@ -2947,9 +3433,22 @@
       ctx.globalAlpha = num(btn.style.opacity);
       Paper.disc(ctx, dot, at[0], at[1]);
       Paper.disc(ctx, dot, at[0], at[1], { part: '::after' });
+      if (btn.children[1]) picture(btn.children[1]);
       ctx.globalAlpha = 1;
     }
     for (const btn of M.markEls.values()) picture(btn.firstChild);
+
+    // The people over them: their stands, their faces, and their names beside these.
+    for (const d of el.stands.children) if (!d.hidden) picture(d.firstChild);
+    for (const f of out.crowd.flatMap((c) => c.faces)) {
+      const { d } = M.faceEls.get(f.id) || {}, id = 'pin:' + f.id, nm = M.names.at.get(id);
+      if (!d || d.hidden) continue;
+      const [head, label] = d.children, at = where(head).mid, face = pics.get(portraitOf(f.x.page));
+      if (!face) { head.classList.add('no-face'); fill(head, h('span', null, initialOf(f.x.page.title))); }
+      Paper.disc(ctx, head, at[0], at[1], { pic: face });
+      if (!face) Paper.words(ctx, head.firstChild, at[0], at[1]);
+      if (nm) { letter(label, M.names.items.get(id), nm.spot, 'lb nm'); name(label, nm); }
+    }
 
     // The compass and the scale go in the emptiest corner, or somewhere emptier up the sides (of
     // what's on the screen, where they are there), and the frame's drawn round it all.
@@ -3254,11 +3753,11 @@
       if (prev && (prev.world || HOME_ID) === (pin.world || HOME_ID)) {
         const from = A.placeAt(inked(prev.world || HOME_ID).vis, prev.at);
         out.push(h('div', { class: 'sel-field' }, 'How they get here' + (from ? ' from ' + nameOf(from) : ''),
-          h('div', { class: 'seg', role: 'group', 'aria-label': 'How they get here' }, [['road', 'By road'], ['straight', 'Straight across']].map(([v, label]) => h('button', {
+          h('div', { class: 'seg', role: 'group', 'aria-label': 'How they get here' }, [['road', 'By road'], ['water', 'By water'], ['straight', 'Straight across']].map(([v, label]) => h('button', {
             type: 'button', class: 'seg-b', 'aria-pressed': (pin.route || 'road') === v ? 'true' : 'false', 'data-focus': 'route-' + v,
             onclick: () => { pin.route = v; redraw('pins', 'side'); save('pins', pin.id, { route: v }).then(() => redraw('pins')); }
           }, label)))),
-        h('p', { class: 'small' }, 'When the years play, they set out the year before they arrive, along the roads where there are any.'));
+        h('p', { class: 'small' }, 'When the years play, they set out the year before they arrive, along the roads or over the water where there’s a way.'));
       }
       out.push(h('div', { class: 'row sel-actions' },
         h('button', { type: 'button', class: 'btn', 'data-focus': 'pin-move', onclick: () => arm(page.id) }, 'Pin them somewhere else'),

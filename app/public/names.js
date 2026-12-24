@@ -110,16 +110,39 @@
     return out;
   }
 
+  // Along a line, turned with it: just over it or under it, near its middle if it can, where it runs
+  // straight enough for the name. (Each of these has a rot, in degrees; its w and h are those of the box
+  // it fills, turned.) keep is how far off the line it stays, in pixels.
+  function along(pts, k, w, h, keep) {
+    const cum = L.cum(pts), all = cum[cum.length - 1] || 1, half = w / 2 / k, out = [];
+    for (const [f, far] of [[0.5, 0], [0.4, 0.5], [0.6, 0.5], [0.3, 1.2], [0.7, 1.2], [0.2, 2.2], [0.8, 2.2], [0.1, 3.4], [0.9, 3.4]]) {
+      const u = f * all, lo = Math.max(0, u - half), hi = Math.min(all, u + half), a = L.along(pts, lo / all), b = L.along(pts, hi / all), d = L.dist(a, b);
+      if (d * k < w * 0.35) continue; // (it turns back on itself there, or there's hardly any of it)
+      let [x, y] = [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+      if (x < 0) { x = -x; y = -y; }
+      // How far the line goes over and under the straight way there, in pixels.
+      let up = 0, down = 0;
+      for (let i = Math.max(0, L.idxAt(cum, lo) - 1); i < pts.length && cum[i] <= hi; i++) { if (cum[i] < lo) continue; const off = (-(pts[i][0] - a[0]) * y + (pts[i][1] - a[1]) * x) * k; up = Math.max(up, -off); down = Math.max(down, off); }
+      const at = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], c = Math.abs(x), s = Math.abs(y), short = Math.max(0, w - (hi - lo) * k) / w;
+      for (const [side, bend, more] of [[-1, up, 0], [1, down, 0.4]]) {
+        const off = side * (bend + h / 2 + (keep || 3));
+        out.push({ key: 'a' + f + (side < 0 ? 't' : 'b'), at, dx: -y * off, dy: x * off, w: w * c + h * s, h: w * s + h * c, cost: far + more + 1.5 * bend / h + 14 * short + 2.5 * s, rot: Math.atan2(y, x) * 180 / Math.PI });
+      }
+    }
+    return out;
+  }
+
   /* ---------- What a name would cover ---------- */
 
   // How much of the map's ink lies in any box: under(x0, y0, x1, y1), in map units, answers the
-  // length of coast, river, road and border in it (a road or a border counting for half). The
+  // length of coast, river, road and border in it (a road, a border or a shipping lane counting for half). The
   // lengths are summed on a grid beforehand, so asking is quick.
   function inkOf(W) {
     const lines = [];
     for (const c of W.coasts.list.concat(W.lakes.map((g) => ({ pts: g.poly, closed: true })))) lines.push([c.closed ? c.pts.concat([c.pts[0]]) : c.pts, 1]);
     for (const g of W.rivers) lines.push([g.pts, 1]);
-    for (const g of W.roads.concat(W.borders)) lines.push([g.pts, 0.5]);
+    for (const g of W.roads.concat(W.tunnels, W.borders)) lines.push([g.pts, 0.5]);
+    for (const g of W.lanes) for (const pts of g.parts) lines.push([pts, 0.5]);
     if (!lines.length) return () => 0;
     const CELL = 2, bb = L.bbox(lines.flatMap(([pts]) => { const b = L.bbox(pts); return [[b[0], b[1]], [b[2], b[3]]]; }));
     const nx = Math.ceil((bb[2] - bb[0]) / CELL) + 1, ny = Math.ceil((bb[3] - bb[1]) / CELL) + 1, w = nx + 1;
@@ -240,5 +263,5 @@
     return out;
   }
 
-  return { forms, beside, stretches, inArea, byRange, byLake, inkOf, lay };
+  return { forms, beside, stretches, inArea, byRange, byLake, along, inkOf, lay };
 });

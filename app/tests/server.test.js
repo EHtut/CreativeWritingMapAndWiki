@@ -351,7 +351,7 @@ test('the wiki, from a first page to the trash', async (t) => {
     assert.equal(mira.title, 'Mira Vale');
     assert.equal(mira.status, 'canon');
     assert.equal(mira.lastChange, 'New page');
-    assert.deepEqual(mira.facts.map((f) => f.label), ['Born', 'Status', 'Eyes', 'Hair', 'Magic', 'Faction']);
+    assert.deepEqual(mira.facts.map((f) => f.label), ['Born', 'Race', 'Status', 'Eyes', 'Hair', 'Magic', 'Faction']);
     assert.deepEqual(ls('wiki', 'People'), ['Mira Vale.json']);
     assert.equal(wikiFile('People', 'Mira Vale.json').id, mira.id);
     assert.equal((await api('POST', '/api/wiki', { title: 'mira vale', category: 'people' })).status, 409);
@@ -434,7 +434,7 @@ test('the wiki, from a first page to the trash', async (t) => {
     const first = v[v.length - 1];
     assert.equal(first.change, 'New page');
     const old = await api('GET', `/api/wiki/${mira.id}/history/${first.version}`);
-    assert.equal(old.body.page.facts[2].label, 'Eyes');
+    assert.equal(old.body.page.facts[3].label, 'Eyes');
     assert.equal(old.body.current.portrait, 'Mira, portrait.png');
     const back = await api('POST', `/api/wiki/${mira.id}/restore`, { version: v[2].version });
     assert.equal(back.status, 200);

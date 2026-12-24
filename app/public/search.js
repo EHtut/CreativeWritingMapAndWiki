@@ -67,6 +67,7 @@
   // The words for each kind of thing: the wiki's categories, then planning, then chapters.
   const TYPES = {
     people: ['person', 'people', 'character', 'characters'],
+    races: ['race', 'races', 'species'],
     places: ['place', 'places', 'location', 'locations', 'city', 'cities', 'town', 'towns'],
     magic: ['magic', 'magics', 'spell', 'spells'],
     factions: ['faction', 'factions', 'group', 'groups'],

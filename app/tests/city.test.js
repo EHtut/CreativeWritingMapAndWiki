@@ -152,3 +152,17 @@ test('lines are cut, kept apart and carried over water', () => {
   const [near, off] = Streets.parapets(line, x, 0.3);
   assert.ok(near[0][0] < 8.5 && near[near.length - 1][0] > 10.5 && near.every((p, i) => Math.sign(p[1]) === -Math.sign(off[i][1])));
 });
+
+test('naming one of a town’s own buildings moves nothing', () => {
+  const ring = (cx, cy, r, n = 24) => Array.from({ length: n }, (_, i) => [cx + Math.cos(i / n * Math.PI * 2) * r, cy + Math.sin(i / n * Math.PI * 2) * r]);
+  const shape = (o) => Object.assign({ world: 'home', closed: true, name: '', amount: 0.5, ver: 0, canon: false, level: 'world', town: null, page: null, from: null, until: null }, o);
+  const mine = [shape({ id: 'land01', kind: 'land', pts: ring(500, 300, 200, 40) }), shape({ id: 'city01', kind: 'city', name: 'Fairholt', pts: ring(500, 300, 17) })];
+  const look = (...more) => { const W = A.world(mine.concat(more), new Map()), P = A.plan(W.towns[0], W, new Map()); return { W, ink: JSON.stringify([P.houseD, P.greatD, P.ustreetD, P.builds.map((b) => [b.type, b.at]), P.homes]), P }; };
+  const was = look(), great = was.P.builds[0], home = was.P.homes[20], rect = (o) => A.round(A.lib.rect(o.at, o.w, o.d, o.ang));
+  const own = [shape({ id: 'bldg01', kind: 'building', level: 'city', town: 'city01', gen: 'city01', mark: great.type, name: 'The Lantern Hall', pts: rect(great) }), shape({ id: 'bldg02', kind: 'building', level: 'city', town: 'city01', gen: 'city01', mark: 'house', name: 'Old Marten’s', trade: 'bakery', pts: rect(home) })];
+  const now = look(...own);
+  assert.equal(now.ink, was.ink, 'nothing is built a second time, and nothing makes room for it');
+  assert.deepEqual(now.W.named.map((x) => x.id), ['bldg01', 'bldg02']);
+  assert.ok(own.every(A.isGiven) && !A.isGiven(Object.assign({}, own[0], { gen: null })), 'one you’ve drawn yourself is another matter');
+  assert.notEqual(look(Object.assign({}, own[0], { gen: null, pts: ring(505, 306, 1.2, 4) })).ink, was.ink, 'that one stands where you put it');
+});

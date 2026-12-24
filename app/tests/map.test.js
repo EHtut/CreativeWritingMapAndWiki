@@ -91,9 +91,9 @@ test('a finished sketch is offered the kinds that fit, with a suggestion', () =>
   assert.equal(A.suggest({ pts: [[500, 300], [900, 700]], closed: false, level: 'world' }, W).sug, 'river');
   assert.equal(A.suggest({ pts: [[500, 300], [450, 260]], closed: false, level: 'world' }, W).sug, 'road');
   assert.equal(A.suggest({ pts: ring(520, 320, 1), closed: true, level: 'city' }, W).sug, 'building');
-  assert.deepEqual(A.suggest({ pts: [[515, 318], [522, 324]], closed: false, level: 'city' }, W).list, ['street', 'wall', 'canal']);
+  assert.deepEqual(A.suggest({ pts: [[515, 318], [522, 324]], closed: false, level: 'city' }, W).list, ['street', 'wall', 'canal', 'sewer', 'tunnel']);
   for (const level of ['world', 'city']) for (const k of [...A.CHOICES[level].area, ...A.CHOICES[level].line]) {
-    assert.ok(A.KINDS[k] && (A.KINDS[k].level === level), k + ' is a ' + level + ' kind');
+    assert.ok(A.KINDS[k] && [level, 'any'].includes(A.KINDS[k].level), k + ' goes on a ' + level + ' map');
   }
 });
 
@@ -770,7 +770,7 @@ test('the map has worlds of its own: planets and moons, each with a map and a sk
   assert.deepEqual([pin.world, pin.route], [moon.id, 'road']);
   r = await api('PATCH', '/api/map/pins/' + pin.id, { route: 'straight' });
   assert.equal(r.body.item.route, 'straight');
-  await bad(await api('PATCH', '/api/map/pins/' + pin.id, { route: 'flying' }), 400, /by road or straight across/);
+  await bad(await api('PATCH', '/api/map/pins/' + pin.id, { route: 'flying' }), 400, /by road, by water or straight across/);
   r = await api('GET', '/api/wiki/' + mira.id);
   assert.deepEqual(r.body.map.pins, [{ id: pin.id, year: 410, place: 'Crater Hold, on Lune' }], 'the place is found on the pin’s own world');
   const note = (await add('notes', { world: moon.id, at: [10, 10], text: 'the dark side' })).body.item;
@@ -816,4 +816,47 @@ test('the map has worlds of its own: planets and moons, each with a map and a sk
   r = await api('GET', '/api/map');
   assert.deepEqual(r.body.worlds.map((w) => [w.id, w.kind, w.parent]), [['home', 'planet', null], [moon.id, 'planet', null]]);
   assert.equal(r.body.shapes.find((x) => x.id === homeTown.id).world, 'home');
+});
+
+test('a town keeps who lives there and what’s happened to it, a building its rooms, and nothing else does', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wpt-folk-')), srv = await start({ port: 0, library: dir });
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const api = async (method, url, body) => {
+    const r = await fetch(srv.url + url, { method, headers: method === 'GET' ? {} : { 'x-wpt': '1', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  const add = async (o) => api('POST', '/api/map/shapes', Object.assign({ level: 'world', pts: ring(500, 300, 8) }, o)), ok = (r) => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.item; };
+  const elves = (await api('POST', '/api/wiki', { title: 'Reedfolk', category: 'races', aliases: ['Marsh people'] })).body.page, mira = (await api('POST', '/api/wiki', { title: 'Mira Vale', category: 'people', facts: [{ label: 'Race', value: 'Half [[Reedfolk]]' }] })).body.page;
+  const town = ok(await add({ kind: 'city', name: 'Saltmere' })), patch = (id, o) => api('PATCH', '/api/map/shapes/' + id, o);
+  const people = { count: 4000, races: [{ page: elves.id, name: 'Reedfolk', part: 60 }, { page: null, name: 'Tallfolk', part: 12.5 }] }, mods = [{ id: 'war', much: 3, from: 410, until: 412 }];
+  assert.deepEqual([ok(await patch(town.id, { people })).people, ok(await patch(town.id, { mods })).mods], [people, mods]);
+  for (const [bad, why] of [[{ people: { count: -4 } }, /Who lives in a town/], [{ people: { count: null, races: [{ name: '', part: 5 }] } }, /Who lives in a town/], [{ mods: [{ id: 'locusts' }] }, /What’s happened to a town/], [{ mods: [{ id: 'war', much: 9 }] }, /how much \(1 to 3\)/]]) {
+    const r = await patch(town.id, bad);
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.match(r.body.error, why);
+  }
+  // (a village called by the race's other name counts too; and one that's gone from the wiki is still known by its name)
+  const village = ok(await add({ kind: 'town', name: 'Reedham', pts: ring(560, 380, 5), people: { count: 200, races: [{ page: null, name: 'marsh people', part: 50 }] } }));
+  const race = (await api('GET', '/api/wiki/' + elves.id)).body.map.race;
+  assert.deepEqual(race.lives, [{ id: town.id, name: 'Saltmere', part: 60, count: 2400 }, { id: village.id, name: 'Reedham', part: 50, count: 100 }], 'the war isn’t counted: it’s how many in ordinary times');
+  assert.deepEqual(race.kin, [{ id: mira.id, title: 'Mira Vale' }]);
+  assert.equal((await api('GET', '/api/wiki/' + mira.id)).body.map, null, 'only a race’s page is told');
+
+  // One of the town's own buildings: what it's called, who works there and what its rooms are called.
+  const house = ok(await add({ kind: 'building', level: 'city', town: town.id, gen: town.id, mark: 'house', pts: ring(500, 300, 0.5, 4), name: 'Old Marten’s', trade: 'bakery', rooms: { '0:bakery1': 'The front room' } }));
+  assert.deepEqual([house.trade, house.rooms, house.gen], ['bakery', { '0:bakery1': 'The front room' }, town.id]);
+  assert.equal((await patch(house.id, { trade: 'dragon' })).status, 400);
+  assert.deepEqual(ok(await patch(house.id, { trade: null, rooms: null })).rooms, null);
+  // (none of it goes on anything else)
+  const lane = ok(await add({ kind: 'shipping', closed: false, pts: [[100, 100], [200, 120]], name: 'The Salt Run', people, mods }));
+  assert.deepEqual([lane.people, lane.mods], [null, null]);
+  const tunnel = ok(await add({ kind: 'tunnel', level: 'city', town: town.id, closed: false, pts: [[499, 300], [503, 302]] }));
+  assert.equal(tunnel.level, 'city');
+
+  // Someone can travel by water.
+  const pin = ok(await api('POST', '/api/map/pins', { page: mira.id, at: [500, 300], year: 410, route: 'water' }));
+  assert.equal(pin.route, 'water');
 });

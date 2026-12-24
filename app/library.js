@@ -42,6 +42,7 @@ const Plan = require('./public/plan.js');
 const Wiki = require('./public/wiki.js');
 const Search = require('./public/search.js');
 const Atlas = require('./public/atlas.js');
+const Folk = require('./public/folk.js');
 
 const STATUSES = ['planned', 'draft', 'written', 'needs-proofreading', 'proofread'];
 const KINDS = ['chapter', 'prologue', 'epilogue', 'interlude', 'afterword', 'foreword', 'preface', 'introduction',
@@ -454,8 +455,9 @@ function versionStamp() {
   (connector.js), each inked by atlas.js (whose notes list their fields).
   pins put a wiki page on the map: { id, page, at: [x, y], year, route }. A person is at a pin's
   place from its year until the year of their next pin, and travels there during the year
-  before, by road where roads join the two places (route 'road') or straight across (route
-  'straight'). Anything else shows from its year on. A pin with no year is always there.
+  before, by road where roads join the two places (route 'road'), over the water where there's a
+  way (route 'water') or straight across (route 'straight'). Anything else shows from its year on.
+  A pin with no year is always there.
   notes are pencil notes: { id, at, text }.
   Shapes, pins and notes are each on one world, by its id (world). There is always the home
   world, whose id is 'home'.
@@ -476,7 +478,7 @@ function versionStamp() {
   doesn't know is kept, and saved again as it was (KEPT); and what a copy from before version 2
   took out of it, by not doing that, is put back (heal).
 */
-const MAP_VERSION = 3; // 2 brought countries, landmarks, buildings, colours, and lines put right; 3 kinds of trees
+const MAP_VERSION = 4; // 2 brought countries, landmarks, buildings, colours, and lines put right; 3 kinds of trees; 4 waterways, shipping lanes, tunnels and sewers, going by water, names for a town's own buildings and for rooms, and who lives in a town and what's happened to it
 const MAP_KEEPS = 2;   // from this one on, a copy of the app keeps what's in the file that it doesn't know
 const MAP_LIMITS = { shapes: 5000, pins: 5000, notes: 2000, worlds: 200, constellations: 2000, points: 5000, stars: 200 };
 const MAP_LISTS = ['shapes', 'pins', 'notes', 'worlds', 'constellations'];
@@ -485,7 +487,7 @@ const HOME_WORLD = 'home';
 const WORLD_KINDS = ['planet', 'moon'];
 const WORLD_FORMS = ['globe', 'flat', 'islands'];
 const WORLD_LOOKS = ['sea', 'rock', 'ice', 'sand', 'ember', 'gas'];
-const ROUTES = ['road', 'straight'];
+const ROUTES = ['road', 'water', 'straight'];
 const KEEP_MAP_COPIES = 100;
 const KEEP_MAP_SCANS = 5;
 const SCAN_RE = /^scan\.(png|jpg|gif|webp|avif)$/;
@@ -513,14 +515,22 @@ const isGround = (v) => isOne(Atlas.GROUNDS, v), isTint = (v) => isOne(Atlas.TIN
 // (what a landmark is, or a building, or what stands in the middle of a town: square for nothing)
 const isMark = (kind, v) => (kind === 'landmark' ? isOne(Atlas.MARKS, v) : (kind === 'building' || Atlas.isTown({ kind })) && (isOne(Atlas.BUILDINGS, v) || (kind !== 'building' && v === 'square')));
 // What's kept for a shape of a kind of the fields that only some kinds have, whatever was asked
-// for: its ground, a country's colour, what a landmark or a building is, a forest's trees. (f may
+// for: its ground, a country's colour, what a landmark or a building is, a forest's trees, whether a town has sewers. (f may
 // have only some of them.)
 const KIND_FIELDS = {
   terrain: (kind, v) => (!Atlas.GROUNDED.includes(kind) ? null : isGround(v) ? v : kind === 'terrain' ? 'plains' : null),
   tint: (kind, v) => (kind === 'country' && isTint(v) ? v : null),
   mark: (kind, v) => (isMark(kind, v) ? v : null),
-  trees: (kind, v) => (kind === 'forest' && isOne(Atlas.TREES, v) ? v : null)
+  trees: (kind, v) => (kind === 'forest' && isOne(Atlas.TREES, v) ? v : null),
+  sewers: (kind, v) => (Atlas.isTown({ kind }) && typeof v === 'boolean' ? v : null),
+  people: (kind, v) => (Atlas.isTown({ kind }) && v && Folk.isPeople(v, isId) ? Folk.keptPeople(v) : null),
+  mods: (kind, v) => (Atlas.isTown({ kind }) && v && Folk.isMods(v) ? Folk.keptMods(v) : null),
+  trade: (kind, v) => (kind === 'building' && isTrade(v) ? v : null),
+  rooms: (kind, v) => (kind === 'building' && isRooms(v) && Object.keys(v).length ? v : null)
 };
+// Who works in a house (home for nobody), and your names for the rooms in a building, by the rooms' keys (interiors.js).
+const TRADES = ['home'].concat(require('./public/interiors.js')(Atlas.lib).TRADES), isTrade = (v) => TRADES.includes(v);
+const isRooms = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length <= 100 && Object.entries(v).every(([k, name]) => /^(-1|0|1):[a-z]{2,12}\d{1,3}$/.test(k) && typeof name === 'string' && !!name.trim() && name.length <= 80);
 // What's been redrawn of a shape's line (redraw in atlas.js).
 const isLine = (pts, least) => Array.isArray(pts) && pts.length >= least && pts.length <= MAP_LIMITS.points && pts.every(isPoint);
 const isRedrawn = (kind, r) => !!r && typeof r === 'object' && (Atlas.SETTLED.includes(kind) || isLine(r.from, 2)) && Array.isArray(r.strokes) && r.strokes.length > 0 && r.strokes.length <= 100 &&
@@ -584,6 +594,26 @@ function cleanShape(x, partial) {
     check(x.trees == null || isOne(Atlas.TREES, x.trees), 'That is not a kind of tree the map knows.');
     out.trees = x.trees || null;
   }
+  if (!partial || 'sewers' in x) {
+    check(x.sewers == null || typeof x.sewers === 'boolean', 'A town has sewers or it doesn’t: true, false, or null for what its size makes likely.');
+    out.sewers = x.sewers == null ? null : x.sewers;
+  }
+  if (!partial || 'people' in x) {
+    check(x.people == null || Folk.isPeople(x.people, isId), 'Who lives in a town: how many (count: a whole number, or null for what its size makes it), and its races, each with a name and its part of a hundred.');
+    out.people = x.people ? Folk.keptPeople(x.people) : null;
+  }
+  if (!partial || 'mods' in x) {
+    check(x.mods == null || Folk.isMods(x.mods), 'What’s happened to a town: each one of ' + Object.keys(Folk.MODS).join(', ') + ', with how much (1 to 3) and its first and last year, if any.');
+    out.mods = x.mods ? Folk.keptMods(x.mods) : null;
+  }
+  if (!partial || 'trade' in x) {
+    check(x.trade == null || isTrade(x.trade), 'That is not a trade the map knows.');
+    out.trade = x.trade || null;
+  }
+  if (!partial || 'rooms' in x) {
+    check(x.rooms == null || isRooms(x.rooms), 'The names of a building’s rooms go by the rooms’ keys, each up to 80 characters.');
+    out.rooms = x.rooms && Object.keys(x.rooms).length ? Object.fromEntries(Object.entries(x.rooms).map(([k, name]) => [k, name.trim()])) : null;
+  }
   if (!partial || 'name' in x) {
     check(x.name == null || isText(x.name, 120), 'A name can be up to 120 characters.');
     out.name = (x.name || '').trim();
@@ -628,7 +658,7 @@ function cleanPin(x, partial) {
     out.year = x.year == null ? null : x.year;
   }
   if (!partial || 'route' in x) {
-    check(x.route == null || ROUTES.includes(x.route), 'Someone travels to a pin by road or straight across (route road or straight).');
+    check(x.route == null || ROUTES.includes(x.route), 'Someone travels to a pin by road, by water or straight across (route road, water or straight).');
     out.route = x.route || 'road';
   }
   return out;
@@ -754,7 +784,7 @@ function normShape(x) {
     gen: isId(x.gen) ? x.gen : null,
     sketch: kind === 'land' && Array.isArray(x.sketch) && x.sketch.filter(isPoint).length >= 3 ? x.sketch.filter(isPoint) : null,
     by: x.by === 'claude' ? 'claude' : null,
-    ...fitKind(kind, { terrain: x.terrain, tint: x.tint, mark: x.mark, trees: x.trees }), market: kind === 'city' && isPoint(x.market) ? x.market : null,
+    ...fitKind(kind, { terrain: x.terrain, tint: x.tint, mark: x.mark, trees: x.trees, sewers: x.sewers, people: x.people, mods: x.mods, trade: x.trade, rooms: x.rooms }), market: kind === 'city' && isPoint(x.market) ? x.market : null,
     redrawn: isRedrawn(kind, x.redrawn) ? redrawnOf(kind, x.redrawn) : null, closed: closed === null ? !!x.closed : closed,
     level: x.level === 'city' ? 'city' : 'world', town: x.level === 'city' && isId(x.town) ? x.town : null,
     amount: typeof x.amount === 'number' && x.amount >= 0 && x.amount <= 1 ? x.amount : 0.5,
@@ -2357,7 +2387,8 @@ function createLibrary(root) {
     return {
       ...data,
       pages: pages.map((p) => ({
-        id: p.id, title: p.title, category: p.category, status: p.status, aliases: p.aliases, year: (yearSpan(p.timeline || []) || [null])[0], portrait: p.portrait || null
+        id: p.id, title: p.title, category: p.category, status: p.status, aliases: p.aliases, year: (yearSpan(p.timeline || []) || [null])[0], portrait: p.portrait || null,
+        ...(p.category === 'races' ? { made: p.created || null } : {})
       })),
       books,
       years: yearSpan(rows)
@@ -2382,7 +2413,22 @@ function createLibrary(root) {
       const place = (at ? Atlas.nameOf(at, titles) : '') + (w ? (at ? ', on ' : 'on ') + ((w.page && titles.has(w.page) && titles.get(w.page).title) || w.name || defaultWorldName(w.kind)) : '');
       return { id: p.id, year: p.year, place };
     }).sort((a, b) => (a.year != null) - (b.year != null) || (a.year || 0) - (b.year || 0)); // a pin with no year is where they start
-    return shapes.length || pins.length ? { shapes, pins } : null;
+    const me = titles.get(id), race = me && me.category === 'races' ? raceRefs(me, data, titles) : null;
+    return shapes.length || pins.length || race ? { shapes, pins, ...(race ? { race } : {}) } : null;
+  }
+
+  // Where a race lives, the most of them first (each { id, name, part, count } in ordinary times), and
+  // the people whose Race it is. They're known by the page, or by any of its names.
+  function raceRefs(me, data, titles) {
+    const names = [me.title].concat(me.aliases || []).map(Wiki.norm), lives = [], isMe = (r) => (r.page ? r.page === me.id : names.includes(Wiki.norm(r.name)));
+    for (const sh of data.shapes) {
+      if (!Atlas.isTown(sh) || !sh.people || !sh.people.races.some(isMe)) continue;
+      const { usual } = Folk.peopleOf(Object.assign({}, sh, { mods: null }), null), mine = Folk.racesOf(sh, usual).races.filter(isMe);
+      if (mine.length) lives.push({ id: sh.id, name: Atlas.nameOf(sh, titles), part: mine.reduce((n, r) => n + r.part, 0), count: mine.reduce((n, r) => n + r.count, 0) });
+    }
+    const said = new RegExp('(^|[^\\p{L}])(' + names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')($|[^\\p{L}])', 'u');
+    const kin = [...titles.values()].filter((p) => p.category === 'people' && (p.facts || []).some((f) => Wiki.norm(f.label) === 'race' && said.test(Wiki.norm(Wiki.inlineText(Wiki.parseInline(f.value))))));
+    return { lives: lives.sort((a, b) => b.count - a.count), kin: kin.map((p) => ({ id: p.id, title: p.title })).sort((a, b) => a.title.localeCompare(b.title)) };
   }
 
   // A world the map has, or a 404.

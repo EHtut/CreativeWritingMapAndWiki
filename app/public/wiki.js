@@ -24,7 +24,8 @@
   // The categories, in the order the wiki lists them. facts are the ones a new page starts
   // with (empty, to fill in or remove). The folder in library/wiki is the name.
   const CATEGORIES = [
-    { id: 'people', name: 'People', one: 'person', facts: ['Born', 'Status', 'Eyes', 'Hair', 'Magic', 'Faction'], sections: ['personality', 'powers'] },
+    { id: 'people', name: 'People', one: 'person', facts: ['Born', 'Race', 'Status', 'Eyes', 'Hair', 'Magic', 'Faction'], sections: ['personality', 'powers'] },
+    { id: 'races', name: 'Races', one: 'race', facts: ['Homeland', 'Lifespan', 'Looks', 'Known for'] },
     { id: 'places', name: 'Places', one: 'place', facts: ['Region', 'Ruled by', 'Population', 'Known for'] },
     { id: 'magic', name: 'Magic', one: 'kind of magic', facts: ['Source', 'Cost', 'Limits', 'Who can use it'] },
     { id: 'factions', name: 'Factions', one: 'faction', facts: ['Leader', 'Founded', 'Based in', 'Wants'] },

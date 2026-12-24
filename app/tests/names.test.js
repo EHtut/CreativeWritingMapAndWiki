@@ -109,7 +109,7 @@ test('an area’s name goes across it where it’s wide, and waits while it’s 
 });
 
 test('names keep off the coast, the rivers and the mountains where they can', () => {
-  const none = { coasts: { list: [] }, lakes: [], rivers: [], roads: [], borders: [] };
+  const none = { coasts: { list: [] }, lakes: [], rivers: [], roads: [], tunnels: [], borders: [], lanes: [] };
   assert.equal(N.inkOf(none)(0, 0, 100, 100), 0);
   // The lengths under a box are what's drawn there.
   const under = N.inkOf({ ...none, coasts: { list: [{ pts: [[-200, 0], [400, 0], [400, 200], [-200, 200]], closed: true }] }, rivers: [{ pts: [[130, 20], [130, 180]] }], roads: [{ pts: [[300, 20], [300, 180]] }] });
@@ -122,4 +122,15 @@ test('names keep off the coast, the rivers and the mountains where they can', ()
   // And one with mountains to its right has it on the left.
   const peaks = [{ box: [105, 60, 190, 140] }];
   assert.match(N.lay(one.names, { k: 1, peaks }).get('a').spot.key, /l/);
+});
+
+test('a name can run along a line, the right way up, and best where that’s long and straight', () => {
+  const zigzag = Array.from({ length: 40 }, (_, i) => [i * 12, i % 2 ? 60 : 0]);
+  const flat = N.along([[0, 0], [400, 0]], 1, 80, 16, 4), back = N.along([[400, 90], [0, 0]], 1, 80, 16, 4);
+  assert.ok(flat.length && flat.every((c) => Math.abs(c.rot) < 1e-6 && Math.abs(c.dy) >= 4 + 8), 'over it or under it, and clear of it');
+  assert.ok(back.length && back.every((c) => c.rot > 0 && c.rot < 90), 'whichever way it was drawn');
+  assert.ok(back[0].w > flat[0].w * 0.9 && back[0].h > flat[0].h, 'and a turned name takes up more height');
+  const least = (pts) => Math.min(...N.along(pts, 1, 80, 16, 4).map((c) => c.cost));
+  assert.ok(least([[0, 0], [30, 0]]) > least([[0, 0], [400, 0]]) + 5, 'it would sooner go elsewhere than along one that’s too short');
+  assert.ok(least(zigzag) > least([[0, 0], [400, 0]]) + 1, 'or one that’s all bends');
 });

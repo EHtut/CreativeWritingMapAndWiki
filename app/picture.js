@@ -12,9 +12,9 @@
   picture() draws a world's map as a PNG, plainly, from what the map makes of its shapes
   (atlas.js, so rivers end at the water and areas keep to the land): the sea, lands in the colours
   of their ground (ground.js) and lakes, forests and marshes washed over them, mountain ranges,
-  rivers, roads and borders as lines, cities as patches, towns as dots, pins and notes, the names
-  of what's named (names.js), and the grid with its numbers. Lands without a name of their own are numbered, largest first, so Claude can tell
-  them apart. It needs nothing beyond Node.js itself (zlib packs the picture).
+  rivers, waterways, roads, tunnels, shipping lanes and borders as lines, cities as patches, towns as
+  dots, pins and notes, the names of what's named (names.js), and the grid with its numbers. Lands
+  without a name of their own are numbered, largest first, so Claude can tell them apart. It needs nothing beyond Node.js itself (zlib packs the picture).
 */
 const zlib = require('node:zlib');
 const Atlas = require('./public/atlas.js');
@@ -285,7 +285,9 @@ function picture(o) {
   for (const g of W.pencils) line(g.closed ? g.pts.concat([g.pts[0]]) : g.pts, INK.pencil, 0, [3, 3]);
   for (const g of W.borders) line(g.pts, INK.border, 1, [8, 5]);
   for (const g of W.roads) line(g.pts, INK.road, 0, [5, 3]);
-  for (const g of W.rivers) { wash(g, INK.river); line(g.pts, INK.river, g.sh.gen ? 0 : 1); }
+  for (const g of W.tunnels) line(g.pts, INK.town, 1, [3, 5]);
+  for (const g of W.rivers) { wash(g, INK.river); line(g.pts, INK.river, g.sh.gen ? 0 : 1); if (g.dug) line(g.pts, INK.halo, 0); }
+  for (const g of W.lanes) for (const pts of g.parts) line(pts, INK.river, 0, [8, 6]);
   for (const tw of W.towns) if (tw.ring) for (const c of copies(tw.rings)) { cv.fill(c, INK.city, 0.6); for (const r of c) cv.stroke(r.concat([r[0]]), INK.town, 0); }
   for (const g of W.mountains) line(g.line, INK.mountains, 2);
   // The grid, faintly over it all.
@@ -338,7 +340,8 @@ function picture(o) {
   for (const g of W.mountains) say(g.sh.id, nameOf(g.sh), 30, INK.mountains, (w, h) => Names.byRange(g, sc, w, h, 3));
   // (a river in pieces is named once, on the longest)
   for (const g of W.rivers) if (!W.rivers.some((x) => x.sh === g.sh && x.to - x.from > g.to - g.from)) say(g.sh.id, nameOf(g.sh), 20, INK.river, (w, h) => onLine(g.pts, w, h));
-  for (const g of W.roads.concat(W.borders)) say(g.sh.id, nameOf(g.sh), 10, INK.word, (w, h) => onLine(g.pts, w, h));
+  for (const g of W.lanes) say(g.sh.id, nameOf(g.sh), 15, INK.river, (w, h) => onLine(g.parts.reduce((p, q) => (q.length > p.length ? q : p)), w, h));
+  for (const g of W.roads.concat(W.tunnels, W.borders)) say(g.sh.id, nameOf(g.sh), 10, INK.word, (w, h) => onLine(g.pts, w, h));
   const block = (at, r, of) => ({ box: [at[0] * sc - r, at[1] * sc - r, at[0] * sc + r, at[1] * sc + r], of });
   const placed = Names.lay(words, { k: sc, blocks: W.towns.concat(W.landmarks).map((x) => block(x.c, 5, x.id)).concat(pins.map((q) => block(q.at, 5, q.id)), notes.map((n) => block(n.at, 4, n.id))) });
   // The lands with no name are numbered in order, those there was room to number.

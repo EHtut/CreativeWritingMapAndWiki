@@ -201,7 +201,7 @@ test('the connector lets Claude read the story world and draw the map, and nothi
   // Towns, rivers, pins; a town from one point.
   r = await c.call('draw_on_map', { shapes: [{ kind: 'town', points: [[10, 5]], wiki_page: 'Thornwick' }, { kind: 'river', points: [[20, 10], [30, 0], [42, -3]], name: 'River Wend' }] });
   assert.ok(!r.error, r.text);
-  assert.match(r.text, /^Drew a town and a river:\n- “Thornwick” \(town \w+\): at \[10, 5\], about 1\.6 across; linked to the wiki page “Thornwick”; drawn by you$/m);
+  assert.match(r.text, /^Drew a town and a river:\n- “Thornwick” \(town \w+\): at \[10, 5\], about 1\.6 across; about 980 people, going by its size; linked to the wiki page “Thornwick”; drawn by you$/m);
   m = await map();
   const town = m.shapes.find((x) => x.kind === 'town'), river = m.shapes.find((x) => x.name === 'River Wend');
   assert.deepEqual([town.page, town.pts.length, river.gen], [place.id, 32, null]);
@@ -533,4 +533,32 @@ test('a connector goes on with the app’s new files by itself', async (t) => {
   fs.writeFileSync(file, was);
   assert.ok((await titles()).includes('Look at the map'));
   assert.equal(await c.close(), 0);
+});
+
+test('Claude can say who lives in a town and what’s happened to it, and is told', async (t) => {
+  const at = place(t, 'folk'), srv = await start({ port: 0, library: at.dir }), c = await at.on(srv.port);
+  t.after(() => srv.close());
+  const post = async (url, body) => { const r = await fetch(srv.url + url, { method: 'POST', headers: { 'X-WPT': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); assert.equal(r.status, 200); return r.json(); };
+  const map = async () => (await (await fetch(srv.url + '/api/map')).json()).shapes, box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const ok = async (name, args) => { const r = await c.call(name, args); assert.ok(!r.error, r.text); return r.text; }, no = async (name, args, why) => { const r = await c.call(name, args); assert.ok(r.error, r.text); assert.match(r.text, why); };
+  const { page: reed } = await post('/api/wiki', { title: 'Reedfolk', category: 'races', aliases: ['Marsh people'] });
+  await post('/api/wiki', { title: 'Mira Vale', category: 'people', facts: [{ label: 'Race', value: 'Reedfolk' }] });
+  await ok('draw_lands', { lands: [{ outline: box(-60, -30, 60, 30), name: 'The Reaches', realistic: false }] });
+  const text = await ok('draw_on_map', { shapes: [
+    { kind: 'town', points: [[0, -10]], name: 'Hythe', population: 2400, races: [{ race: 'marsh people', percent: 60 }, { race: 'Tallfolk', percent: 15 }], happened: [{ what: 'flood', how_much: 1, from_year: 700, until_year: 702 }, { what: 'festival' }] },
+    { kind: 'waterway', points: [[-40, 0], [-20, 4], [10, -4]], name: 'The Long Cut' }, { kind: 'tunnel', points: [[20, 10], [30, 14]] }, { kind: 'shipping', points: [[-70, -20], [-66, 20]], name: 'The Salt Run' }
+  ] });
+  assert.match(text, /^Drew a town, a waterway, a tunnel and a shipping lane:/);
+  assert.match(text, /“Hythe” [^\n]*; 2,400 people \(60% Reedfolk, 15% Tallfolk, 25% others\); what’s happened to it: flooded? \(a little, 700 to 702: about [\d,]+ people\), festival \(greatly: about [\d,]+ people\);/i);
+  const hythe = (await map()).find((x) => x.name === 'Hythe');
+  assert.deepEqual(hythe.people, { count: 2400, races: [{ page: reed.id, name: 'Reedfolk', part: 60 }, { page: null, name: 'Tallfolk', part: 15 }] }, 'a race is known by any of its names');
+  assert.match(await ok('read_wiki_page', { title: 'Reedfolk' }), /## Where they live \(in ordinary times\)\n- Hythe: 60% of its people, about 1,400\n\n## Characters of this race\nMira Vale\./);
+  // What's said replaces what was there, and only that.
+  await ok('change_on_map', { changes: [{ id: hythe.id, happened: [{ what: 'war', how_much: 3 }], sewers: true }] });
+  const now = (await map()).find((x) => x.name === 'Hythe');
+  assert.deepEqual([now.people, now.mods, now.sewers], [hythe.people, [{ id: 'war', much: 3, from: null, until: null }], true]);
+  await ok('change_on_map', { changes: [{ id: now.id, population: null, races: null, happened: null, sewers: null }] });
+  assert.match(await ok('look_at_map', { picture: false }), /“Hythe” \(town [^\n]*; about [\d,]+ people, going by its size; drawn by you/);
+  const id = (await map()).find((x) => x.name === 'Hythe').id, cut = (await map()).find((x) => x.name === 'The Long Cut').id;
+  for (const [change, why] of [[{ id, races: [{ race: 'A', percent: 70 }, { race: 'B', percent: 40 }] }, /more than 100 percent/], [{ id, happened: [{ what: 'locusts' }] }, /one of war, siege/], [{ id, happened: [{ what: 'war', from_year: 9, until_year: 3 }] }, /first year comes before the last/], [{ id, population: -3 }, /a whole number/], [{ id: cut, population: 40 }, /goes with a town or a city only/]]) await no('change_on_map', { changes: [change] }, why);
 });

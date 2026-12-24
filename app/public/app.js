@@ -1785,7 +1785,7 @@
             h('a', { class: 'btn', href: pageHref(p) + '/history' }, 'History (' + plural(info.versions, 'version') + ')'),
             h('button', { type: 'button', class: 'btn', onclick: () => jumpToSection(linksAt) }, 'What links here (' + links.length + ')')),
           toc, text, rels, events, appearsSec, gallery, ideas, linksSec),
-        h('aside', { class: 'wside', 'aria-label': 'Facts about ' + p.title }, factsBox(p, false), mapBox(p, info.map), tocSide)));
+        h('aside', { class: 'wside', 'aria-label': 'Facts about ' + p.title }, factsBox(p, false), p.category === 'races' ? raceBox(info.map && info.map.race) : null, mapBox(p, info.map), tocSide)));
     if (toc) keepContentsInView(toc, tocSide, rid);
     focusKey(key);
     const find = params && params.get('find');
@@ -1986,6 +1986,17 @@
       orphans.length
         ? h('div', { class: 'wfacts-more' }, h('p', { class: 'small' }, 'Retcons to facts no longer on the page:'), errataNote(orphans))
         : null);
+  }
+
+  // Where a race lives (from the cities on the map), and who's one of them.
+  function raceBox(race) {
+    const F = window.Folk, lives = race ? race.lives : [], kin = race ? race.kin : [], all = lives.reduce((n, x) => n + x.count, 0);
+    return h('section', { class: 'wmap-box', 'aria-labelledby': 'wrace-h' },
+      h('h2', { class: 'wmap-h', id: 'wrace-h' }, 'Where they live'),
+      lives.length ? h('ul', { class: 'wmap-list plain' }, lives.map((x) => h('li', null, h('a', { href: '#/map?shape=' + x.id }, x.name), h('span', { class: 'small wrace-n' }, x.part + '% of it, about ' + F.say(x.count)))))
+        : h('p', { class: 'small' }, 'Nowhere yet. Pick a city on the map, and add them to its people.'),
+      lives.length > 1 ? h('p', { class: 'small' }, 'About ' + F.say(F.roughly(all)) + ' in the cities on the map.') : null,
+      kin.length ? [h('h3', { class: 'wrace-h3' }, 'Who’s one of them'), h('ul', { class: 'wmap-list plain' }, kin.map((p) => h('li', null, h('a', { href: '#/wiki/page/' + p.id }, p.title))))] : null);
   }
 
   // Where the page is on the map: the shapes linked to it and its pins (a person's in year

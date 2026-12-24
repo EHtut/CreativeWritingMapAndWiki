@@ -556,6 +556,15 @@
         ctx.stroke();
         ctx.setLineDash([]);
       }
+      if (W.tunnels.length) {
+        ctx.beginPath();
+        for (const g of W.tunnels) draw(ctx, g.pts, false, true);
+        ctx.strokeStyle = C.road;
+        ctx.lineWidth = Math.max(0.6, 1.4 * px);
+        ctx.setLineDash([2 * px, 3 * px]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       if (W.borders.length) {
         ctx.beginPath();
         for (const g of W.borders) draw(ctx, g.pts, false, true);
@@ -567,6 +576,15 @@
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
       }
+    }
+    if (W.lanes.length && lay.lanes !== false) {
+      ctx.beginPath();
+      for (const g of W.lanes) for (const pts of g.parts) draw(ctx, pts, false, true);
+      ctx.strokeStyle = C.river;
+      ctx.lineWidth = Math.max(0.6, 1.4 * px);
+      ctx.setLineDash([9 * px, 6 * px]);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
     // (a country's own border, where you haven't drawn one along it)
     for (const g of realms) {

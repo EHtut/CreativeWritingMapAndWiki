@@ -12,8 +12,8 @@
   - Read: search, the wiki, the books and their chapters, Planning, and the map (with a picture
     of it, picture.js).
   - Draw on the map: grow a world, draw lands (made realistic, with coasts, islands, rivers and
-    mountains), towns and cities, landmarks, regions and countries, rivers, roads and the rest,
-    say what the ground is (desert, snow, farmland), name what's there, link it to the wiki, put pins down, erase, and undo its
+    mountains), towns and cities, landmarks, regions and countries, rivers, waterways, roads, tunnels, shipping lanes and the rest,
+    say what the ground is (desert, snow, farmland) and who lives in a town and what's happened to it, name what's there, link it to the wiki, put pins down, erase, and undo its
     own changes. Each change is one swap (/api/map/swap), so
     one undo takes it back. What it draws is marked as Claude's (by: 'claude') and starts as a
     draft. It can't change or erase anything you've made canon on the map.
@@ -34,6 +34,7 @@ const Atlas = require('./public/atlas.js');
 const Space = require('./public/space.js');
 const Terrain = require('./public/terrain.js');
 const Wiki = require('./public/wiki.js');
+const Folk = require('./public/folk.js');
 const Picture = require('./picture.js');
 const Server = require('./server.js');
 const { MAP_VERSION } = require('./library.js');
@@ -134,10 +135,10 @@ const quote = (s) => '“' + s + '”';
 const r1 = (v) => Math.round(v * 10) / 10;
 const KIND_WORDS = {
   land: ['land', 'Lands'], lake: ['lake', 'Lakes'], forest: ['forest', 'Forests'], marsh: ['marsh', 'Marshes'], region: ['region', 'Regions'],
-  country: ['country', 'Countries'], town: ['town', 'Towns'], city: ['city', 'Cities'], landmark: ['landmark', 'Landmarks'], terrain: ['patch of terrain', 'Patches of terrain'], mountains: ['mountain range', 'Mountain ranges'], river: ['river', 'Rivers'], road: ['road', 'Roads'],
+  country: ['country', 'Countries'], town: ['town', 'Towns'], city: ['city', 'Cities'], landmark: ['landmark', 'Landmarks'], terrain: ['patch of terrain', 'Patches of terrain'], mountains: ['mountain range', 'Mountain ranges'], river: ['river', 'Rivers'], waterway: ['waterway', 'Waterways'], shipping: ['shipping lane', 'Shipping lanes'], road: ['road', 'Roads'], tunnel: ['tunnel', 'Tunnels'],
   border: ['border', 'Borders'], pencil: ['pencil sketch', 'Pencil sketches']
 };
-const ORDER = ['land', 'country', 'city', 'town', 'landmark', 'region', 'terrain', 'mountains', 'river', 'lake', 'forest', 'marsh', 'road', 'border', 'pencil'];
+const ORDER = ['land', 'country', 'city', 'town', 'landmark', 'region', 'terrain', 'mountains', 'river', 'waterway', 'lake', 'forest', 'marsh', 'road', 'tunnel', 'shipping', 'border', 'pencil'];
 const kindWord = (kind) => (KIND_WORDS[kind] ? KIND_WORDS[kind][0] : (Atlas.KINDS[kind] || { name: 'shape' }).name.toLowerCase()); // (a street map's too)
 const an = (word) => (/^[aeiou]/.test(word) ? 'an ' : 'a ') + word;
 
@@ -210,6 +211,11 @@ function describe(sh, ctx) {
     if (sh.mark) bits.push(an(sh.mark === 'square' ? 'open square' : Atlas.BUILDINGS[sh.mark].name.toLowerCase()) + ' in the middle of it');
     const has = (kind) => shapes.filter((x) => x.town === sh.id && x.kind === kind && (Atlas.ownName(x) || (x.page && pages.has(x.page)))).map((x) => quote(Atlas.nameOf(x, pages)));
     for (const [kind, words] of [['district', 'districts'], ['building', 'buildings']]) if (has(kind).length) bits.push(words + ' on its street map: ' + listing(has(kind)));
+    // (its people in ordinary times, and then what's happened to it, each with its years and how many that leaves)
+    const calm = Object.assign({}, sh, { mods: null }), titleOf = (id) => (pages.get(id) || {}).title;
+    bits.push(Folk.told(calm, null, titleOf) + (Folk.peopleOf(calm, null).given ? '' : ', going by its size'));
+    if (sh.mods) bits.push('what’s happened to it: ' + sh.mods.map((m) => Folk.MODS[m.id].name.toLowerCase() + ' (' + Folk.muchWords(m.id)[m.much].toLowerCase() + (m.from == null && m.until == null ? '' : m.from === m.until ? ', in ' + m.from : m.from != null && m.until != null ? ', ' + m.from + ' to ' + m.until : m.from != null ? ', from ' + m.from : ', until ' + m.until) + ': about ' + Folk.say(Folk.peopleOf(Object.assign({}, sh, { mods: [{ id: m.id, much: m.much }] }), null).now) + ' people)').join(', '));
+    if (sh.sewers != null) bits.push(sh.sewers ? 'has sewers' : 'has no sewers');
   } else if (sh.kind === 'landmark') {
     const it = Atlas.landmarkOf(sh);
     bits.push((it.mark === 'other' ? '' : 'drawn as ' + (/s$/.test(Atlas.MARKS[it.mark].name) ? '' : 'a ') + Atlas.MARKS[it.mark].name.toLowerCase() + ', ') + 'at ' + g.fmt(it.c));
@@ -232,6 +238,10 @@ function describe(sh, ctx) {
     const mix = wood && wood.length ? Atlas.mixOf(wood).filter(([, m]) => m >= 0.1).slice(0, 4).map(([id, m]) => word(id) + ' ' + Math.round(m * 100) + '%').join(', ') : '';
     if (own) bits.push('trees: ' + word(own) + (sh.trees ? '' : ' (from its name)') + (mix.includes(',') ? ', with others among them: ' + mix : ''));
     else if (mix) bits.push('trees (left to the climate): ' + mix);
+  }
+  if (sh.kind === 'shipping') {
+    const lane = W && W.lanes.find((x) => x.sh.id === sh.id), ports = lane ? lane.ports.map((id) => W.towns.find((x) => x.id === id)).filter(Boolean).map((tw) => Atlas.nameOf(tw.sh, pages) || 'a town') : [];
+    if (ports.length) bits.push('sails ' + (ports.length > 1 ? 'between the harbours of ' : 'from the harbour of ') + listing(ports));
   }
   if (sh.kind === 'country') {
     const inked = W && W.countries.find((x) => x.sh.id === sh.id), tint = sh.tint || (inked && inked.tint);
@@ -316,6 +326,35 @@ const markIn = (landmark, centre, kind, what) => {
   check(centre == null || HEART_IDS.includes(centre), what + ': the centre is one of ' + HEART_IDS.join(', ') + '.');
   return landmark || centre || null;
 };
+// Who lives in a town or city and what's happened to it: what's given is put on f (a town that's to be, or as it's to be).
+const MOD_IDS = Object.keys(Folk.MODS);
+const townIn = (c, f, pages, what) => {
+  for (const k of ['population', 'races', 'happened', 'sewers']) check(!(k in c) || c[k] == null || Atlas.isTown(f), what + ': ' + k + ' goes with a town or a city only.');
+  if (!Atlas.isTown(f)) return;
+  if ('population' in c || 'races' in c) {
+    const was = f.people || { count: null, races: [] }, count = 'population' in c ? c.population : was.count;
+    check(count == null || (Number.isInteger(count) && count >= 0 && count <= 1e9), what + ': the population is a whole number, or null for what its size makes it.');
+    const races = !('races' in c) ? was.races : (c.races || []).map((r) => {
+      check(r && typeof r.race === 'string' && r.race.trim() && r.race.length <= 120 && typeof r.percent === 'number' && r.percent > 0 && r.percent <= 100, what + ': each of its races has a name (race) and a percent, above 0 and up to 100.');
+      const page = pages.find((p) => p.category === 'races' && [p.title].concat(p.aliases || []).some((t) => Wiki.norm(t) === Wiki.norm(r.race)));
+      return { page: page ? page.id : null, name: page ? page.title : r.race.trim(), part: r.percent };
+    });
+    check(races.reduce((n, r) => n + r.part, 0) <= 100.05, what + ': its races come to more than 100 percent.');
+    f.people = count == null && !races.length ? null : { count, races };
+  }
+  if ('happened' in c) {
+    const mods = (c.happened || []).map((m) => {
+      check(m && MOD_IDS.includes(m.what), what + ': what’s happened is one of ' + MOD_IDS.join(', ') + '.');
+      check(m.how_much == null || [1, 2, 3].includes(m.how_much), what + ': how_much is 1, 2 or 3.');
+      const from = yearOf(m.from_year, what + ': from_year'), until = yearOf(m.until_year, what + ': until_year');
+      check(from == null || until == null || from <= until, what + ': the first year comes before the last.');
+      return { id: m.what, much: m.how_much || 2, from, until };
+    });
+    check(mods.length <= 40, what + ': that’s more than can have happened to one town (40).');
+    f.mods = mods.length ? mods : null;
+  }
+  if ('sewers' in c) { check(c.sewers == null || typeof c.sewers === 'boolean', what + ': sewers is true, false or null.'); f.sewers = c.sewers == null ? null : c.sewers; }
+};
 // How big a town or city is to be, as the map has it (r), from how far across it is on the grid.
 const radiusIn = (v, g, what) => {
   if (v == null) return null;
@@ -338,6 +377,9 @@ const landmarkArg = 'What a landmark is, which gives it its picture. Leave it ou
 const centreArg = 'What stands in the middle of a town or city, on its street map (square for an open square). Leave it out for something that suits its size.';
 const colourArg = 'A country’s colour. Leave it out for one its neighbours don’t have.';
 const treesArg = 'What a forest is mostly made of. Leave it out for what its name says (“The Willow Woods”) or else what grows in the climate there: firs in the cold, oaks and beeches where it’s mild, palms and jungle in the heat.';
+const populationArg = 'How many people live in a town or city in ordinary times. Leave it out and its size and how crowded it is say.';
+const racesArg = (type) => ({ type, items: { type: 'object', properties: { race: { type: 'string', description: 'The race: the title of its page among the wiki’s Races, if it has one, or just its name.' }, percent: { type: 'number', exclusiveMinimum: 0, maximum: 100 } }, required: ['race', 'percent'] }, description: 'The races that live in a town or city, each with its share of the people. What’s left over is “others”. This replaces the whole list.' });
+const happenedArg = (type) => ({ type, items: { type: 'object', properties: { what: { type: 'string', enum: MOD_IDS }, how_much: { type: 'integer', minimum: 1, maximum: 3, description: '1 a little, 2 badly (the default), 3 utterly.' }, from_year: { type: ['integer', 'null'] }, until_year: { type: ['integer', 'null'] } }, required: ['what'] }, description: 'What’s happened to a town or city: it changes how many people there are, and how its streets look on the map, in those years (or always, with no years). ' + MOD_IDS.map((id) => id + ': ' + Folk.MODS[id].does[0].toLowerCase() + Folk.MODS[id].does.slice(1)).join('; ') + '. This replaces the whole list.' });
 const PLACES = 'Places are [longitude, latitude] in degrees on a globe (longitude -180 to 180, west to east; latitude 90 at the north pole to -90), or [x, y] on a flat earth or floating islands (0 in the middle, 100 at the map’s edges; x east, y north).';
 
 const TOOLS = [
@@ -350,7 +392,7 @@ const TOOLS = [
   },
   {
     name: 'list_wiki_pages', title: 'List the wiki',
-    description: 'Lists the wiki’s pages by category (people, places, magic, factions, items, events, cultures, lore), each with its other names and whether it’s canon or a draft.',
+    description: 'Lists the wiki’s pages by category (people, races, places, magic, factions, items, events, cultures, lore), each with its other names and whether it’s canon or a draft.',
     inputSchema: { type: 'object', properties: { category: { type: 'string', enum: Wiki.CATEGORY_IDS, description: 'Only this category.' } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: listWiki
@@ -454,7 +496,7 @@ const TOOLS = [
   },
   {
     name: 'draw_on_map', title: 'Draw on the map',
-    description: 'Draws towns, cities, landmarks, mountain ranges, rivers, roads, borders, lakes, forests, marshes, regions, countries and terrain on a world’s map, all in one go. The map inks each by hand from your points. Lines (mountains, river, road, border) run through their points: a river from its source to the sea, a lake or another river; mountains along the ridge. They wander between the points by themselves, as real ones do, so give the few that matter (5 to 12 for a long river) and not every bend. Areas (forest, marsh, lake, region, country, terrain, city) go round theirs. The map tidies where they end: a river stops at the shore, a road runs into the middle of the town it ends at and on to a road it ends beside, forests, marshes, regions, countries and terrain keep to the land, regions that overlap share a border, and so do countries, and both go on to a coast or a drawn border they end just short of. A region is a stretch of land, like a valley or a great wood; a country is who rules the land, its colour and border lying over whatever is there, so two countries can share one forest or region. A town takes one point (its middle) or an outline; so does a city, which fills its outline with streets, and two cities side by side share a wall. A landmark (a cave, a ruin, a lone tower) takes one point. (To make one of these into another, use change_on_map.) Terrain is a patch of ground: desert, snow, farmland and so on. Where there’s none, a place’s name says what its ground is (“The Salt Desert”), or else the climate does: snow and tundra near a globe’s poles, hot round its middle. A ground you choose is most of the place, not all of it: some of it varies with the rivers, hills, coast and climate. For land, use draw_lands. ' + PLACES,
+    description: 'Draws towns, cities, landmarks, mountain ranges, rivers, waterways, roads, tunnels, shipping lanes, borders, lakes, forests, marshes, regions, countries and terrain on a world’s map, all in one go. The map inks each by hand from your points. Lines (mountains, river, waterway, road, tunnel, shipping, border) run through their points: a river from its source to the sea, a lake or another river; mountains along the ridge. They wander between the points by themselves, as real ones do, so give the few that matter (5 to 12 for a long river) and not every bend. Areas (forest, marsh, lake, region, country, terrain, city) go round theirs. The map tidies where they end: a river stops at the shore, a road runs into the middle of the town it ends at and on to a road it ends beside, forests, marshes, regions, countries and terrain keep to the land, regions that overlap share a border, and so do countries, and both go on to a coast or a drawn border they end just short of. A region is a stretch of land, like a valley or a great wood; a country is who rules the land, its colour and border lying over whatever is there, so two countries can share one forest or region. A town takes one point (its middle) or an outline; so does a city, which fills its outline with streets, and two cities side by side share a wall. A waterway is a canal people dug: straight reaches with locks, joining on to the rivers and seas at its ends. A tunnel goes under hills or water, and on to the roads its ends are by. A shipping lane needs only a few points over the sea: it finds its own way round the land and up rivers, and goes into the harbour of a town it starts or ends beside. A landmark (a cave, a ruin, a lone tower) takes one point. (To make one of these into another, use change_on_map.) Terrain is a patch of ground: desert, snow, farmland and so on. Where there’s none, a place’s name says what its ground is (“The Salt Desert”), or else the climate does: snow and tundra near a globe’s poles, hot round its middle. A ground you choose is most of the place, not all of it: some of it varies with the rivers, hills, coast and climate. For land, use draw_lands. ' + PLACES,
     inputSchema: {
       type: 'object',
       properties: {
@@ -464,7 +506,7 @@ const TOOLS = [
           items: {
             type: 'object',
             properties: {
-              kind: { type: 'string', enum: ['town', 'city', 'landmark', 'mountains', 'river', 'road', 'border', 'lake', 'forest', 'marsh', 'region', 'country', 'terrain'] },
+              kind: { type: 'string', enum: ['town', 'city', 'landmark', 'mountains', 'river', 'waterway', 'road', 'tunnel', 'shipping', 'border', 'lake', 'forest', 'marsh', 'region', 'country', 'terrain'] },
               points: pointsOf(1, 500, 'The line or outline (a town, city or landmark: one point, its middle, will do).'),
               name: { type: 'string' },
               wiki_page: { type: 'string', description: 'A wiki page to link it to (its title then names it).' },
@@ -475,6 +517,9 @@ const TOOLS = [
               centre: { type: 'string', enum: HEART_IDS, description: centreArg },
               colour: { type: 'string', enum: TINT_IDS, description: colourArg },
               trees: { type: 'string', enum: TREE_IDS, description: treesArg },
+              population: { type: 'integer', minimum: 0, description: populationArg },
+              races: racesArg('array'),
+              happened: happenedArg('array'),
               from_year: { type: 'integer', description: 'The first year it’s on the map.' },
               until_year: { type: 'integer', description: 'The last year it’s on the map (a town after it is in ruins).' }
             },
@@ -489,7 +534,7 @@ const TOOLS = [
   },
   {
     name: 'change_on_map', title: 'Change what’s on the map',
-    description: 'Names, links to the wiki, sets the years of, or moves things already on the map, all in one go, by their ids (look_at_map lists them). A shape: name, wiki_page, from_year, until_year, amount. A town or city: kind and size too (a town made a city keeps its name, wiki page, street map and place), and what stands in its middle (centre). A landmark: what it is (landmark). A town, a city and a landmark can be made into one another (kind), and so can a region and a country. A country: colour. A forest: trees. Terrain, a land, a region, a country, a forest or a marsh: ground. A pin: at, year. A note: at, text. Anything canon on the map is the writer’s and can’t be changed.',
+    description: 'Names, links to the wiki, sets the years of, or moves things already on the map, all in one go, by their ids (look_at_map lists them). A shape: name, wiki_page, from_year, until_year, amount. A town or city: kind and size too (a town made a city keeps its name, wiki page, street map and place), what stands in its middle (centre), how many people live there (population), of which races (races), what’s happened to it (happened: a war, a plague, a festival…) and whether it has sewers. A landmark: what it is (landmark). A town, a city and a landmark can be made into one another (kind), and so can a region and a country. A country: colour. A forest: trees. Terrain, a land, a region, a country, a forest or a marsh: ground. A pin: at, year. A note: at, text. Anything canon on the map is the writer’s and can’t be changed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -511,6 +556,10 @@ const TOOLS = [
               centre: { type: ['string', 'null'], enum: HEART_IDS.concat(null), description: centreArg },
               colour: { type: ['string', 'null'], enum: TINT_IDS.concat(null), description: colourArg },
               trees: { type: ['string', 'null'], enum: TREE_IDS.concat(null), description: treesArg },
+              population: { type: ['integer', 'null'], minimum: 0, description: populationArg },
+              races: racesArg(['array', 'null']),
+              happened: happenedArg(['array', 'null']),
+              sewers: { type: ['boolean', 'null'], description: 'Whether a town or city has sewers under it, or null to leave it to the map (cities do).' },
               ground: { type: ['string', 'null'], enum: GROUND_IDS.concat(null), description: 'What the ground is, or null to leave it to the place’s name or the climate.' },
               at: point,
               year: { type: ['integer', 'null'] },
@@ -534,7 +583,7 @@ const TOOLS = [
   },
   {
     name: 'place_pins', title: 'Put wiki pages on the map',
-    description: 'Puts wiki pages on the map as pins: people, places, events. A person’s pins are their journey: each pin has a year, and they’re at their latest pin for the year shown (by road where roads join the places, or straight across). A pin with no year is where they start. ' + PLACES,
+    description: 'Puts wiki pages on the map as pins: people, places, events. A person’s pins are their journey: each pin has a year, and they’re at their latest pin for the year shown (by road where roads join the places, by water, or straight across). A pin with no year is where they start. ' + PLACES,
     inputSchema: {
       type: 'object',
       properties: {
@@ -547,7 +596,7 @@ const TOOLS = [
               wiki_page: { type: 'string', description: 'The page’s title.' },
               at: point,
               year: { type: 'integer', description: 'The year they’re there from.' },
-              route: { type: 'string', enum: ['road', 'straight'], description: 'How they travel there from their pin before: by road (the default) or straight across.' }
+              route: { type: 'string', enum: ['road', 'water', 'straight'], description: 'How they travel there from their pin before: by road (the default), by water (over the sea and up the rivers, along the shipping lanes where there are any) or straight across.' }
             },
             required: ['wiki_page', 'at']
           }
@@ -571,7 +620,7 @@ const INSTRUCTIONS = [
   'This is the writer’s story world, kept in their Writing Planning Tool: their book series (every book and chapter), the wiki of what’s canon, their Planning, and the map of their world.',
   'Before you write anything that touches the story’s facts (names, places, dates, who knows what, how the magic works), look it up here with search_story and read_wiki_page, and keep to it. A canon page is settled; a draft page, an idea in pencil, or a note pencilled in on a page isn’t yet. If what you’d write contradicts canon, say so rather than change it.',
   'You can’t change the wiki, the books or Planning. If something new should be added, tell the writer.',
-  'You can draw the map: look_at_map first (and after each change, to check the picture), then grow_world, draw_lands (realistic continents from rough outlines), draw_on_map, place_pins, change_on_map and erase_from_map; undo_map_change takes your last change back. What you draw is a draft until the writer makes it canon, and anything canon on the map is theirs alone.'
+  'You can draw the map: look_at_map first (and after each change, to check the picture), then grow_world, draw_lands (realistic continents from rough outlines), draw_on_map, place_pins, change_on_map and erase_from_map; undo_map_change takes your last change back. A town’s people, its races and what’s happened to it (a war, a plague, a festival) are on the map too: look_at_map tells them, and change_on_map sets them. What you draw is a draft until the writer makes it canon, and anything canon on the map is theirs alone.'
 ].join('\n\n');
 
 /* ---------- Reading ---------- */
@@ -643,7 +692,11 @@ async function readWiki(a) {
     const bits = [];
     if (full.map.shapes.length) bits.push(plural(full.map.shapes.length, 'a shape', 'shapes') + ' linked to it (' + listing(full.map.shapes.map((s) => kindWord(s.kind) + ' ' + s.id)) + ')');
     if (full.map.pins.length) bits.push(plural(full.map.pins.length, 'a pin', 'pins') + ': ' + listing(full.map.pins.map((q) => (q.year != null ? q.year : 'at the start') + (q.place ? ', ' + q.place : ''))));
-    out.push('', '## On the map', bits.join('; ') + '.');
+    if (bits.length) out.push('', '## On the map', bits.join('; ') + '.');
+    // (where a race lives, and who's one of them)
+    const { lives = [], kin = [] } = full.map.race || {};
+    if (lives.length) out.push('', '## Where they live (in ordinary times)', ...lives.map((x) => '- ' + (x.name || 'an unnamed town') + ': ' + r1(x.part) + '% of its people, about ' + Folk.say(x.count)));
+    if (kin.length) out.push('', '## Characters of this race', listing(kin.map((x) => x.title)) + '.');
   }
   return out.join('\n');
 }
@@ -754,7 +807,7 @@ async function lookAtMap(a) {
     out.push('', 'Pins (' + pins.length + '):');
     for (const q of pins) {
       const pg = pages.get(q.page);
-      out.push('- ' + (pg ? quote(pg.title) + ' (' + Wiki.category(pg.category).one + ')' : 'a pin for a removed page') + ' at ' + g.fmt(q.at) + (q.year != null ? ', from ' + q.year : ', from the start') + (q.route === 'straight' ? ', travelling straight across' : '') + ' (pin ' + q.id + ')');
+      out.push('- ' + (pg ? quote(pg.title) + ' (' + Wiki.category(pg.category).one + ')' : 'a pin for a removed page') + ' at ' + g.fmt(q.at) + (q.year != null ? ', from ' + q.year : ', from the start') + (q.route === 'straight' ? ', travelling straight across' : q.route === 'water' ? ', travelling by water' : '') + ' (pin ' + q.id + ')');
     }
   }
   const notes = data.notes.filter(on);
@@ -762,7 +815,7 @@ async function lookAtMap(a) {
     out.push('', 'Notes (' + notes.length + '):');
     for (const n of notes) out.push('- ' + quote(n.text) + ' at ' + g.fmt(n.at) + ' (note ' + n.id + ')');
   }
-  if (png) out.push('', 'In the picture: land is in the colour of its ground (plains pale green, meadows bright green, steppe olive, farmland and savanna yellow, desert sandy, badlands orange, moors mauve, tundra pale grey, snow white, rock grey-brown, ash dark grey, jungle strong green), forests and marshes darker green, mountain ranges thick brown lines, rivers blue, roads dashed, borders dashed red, regions edged with purple dashes, countries washed with their own colour inside a solid line of it, cities brown patches, towns black dots, landmarks black triangles, pins red diamonds and notes yellow squares. Lands with no name of their own are numbered (#1 the largest).');
+  if (png) out.push('', 'In the picture: land is in the colour of its ground (plains pale green, meadows bright green, steppe olive, farmland and savanna yellow, desert sandy, badlands orange, moors mauve, tundra pale grey, snow white, rock grey-brown, ash dark grey, jungle strong green), forests and marshes darker green, mountain ranges thick brown lines, rivers blue, waterways blue with a pale line down the middle, shipping lanes thin dashed blue over the sea, roads dashed, tunnels thick black dashes, borders dashed red, regions edged with purple dashes, countries washed with their own colour inside a solid line of it, cities brown patches, towns black dots, landmarks black triangles, pins red diamonds and notes yellow squares. Lands with no name of their own are numbered (#1 the largest).');
   const content = [{ type: 'text', text: out.join('\n') }];
   if (png) content.push({ type: 'image', data: png.toString('base64'), mimeType: 'image/png' });
   return content;
@@ -871,7 +924,7 @@ async function drawOnMap(a) {
     const what = 'Shape ' + (i + 1);
     check(x && typeof x === 'object', what + ': give its kind and points.');
     check(x.kind !== 'land', what + ': draw land with draw_lands.');
-    check(KIND_WORDS[x.kind] && x.kind !== 'pencil', what + ': the kind is town, city, landmark, mountains, river, road, border, lake, forest, marsh, region, country or terrain.');
+    check(KIND_WORDS[x.kind] && x.kind !== 'pencil', what + ': the kind is town, city, landmark, mountains, river, waterway, road, tunnel, shipping, border, lake, forest, marsh, region, country or terrain.');
     const area = Atlas.closedFor(x.kind) === true;
     let pts = g.toMap(x.points, what), market = null;
     const town = x.kind === 'town' || x.kind === 'city', size = radiusIn(x.size, g, what);
@@ -885,7 +938,10 @@ async function drawOnMap(a) {
     const page = x.wiki_page ? pickPage(data.pages, x.wiki_page) : null;
     const from = yearOf(x.from_year, what + ': from_year'), until = yearOf(x.until_year, what + ': until_year');
     check(from == null || until == null || from <= until, what + ': the first year comes before the last.');
+    const folk = { kind: x.kind, people: null, mods: null };
+    townIn(x, folk, data.pages, what);
     return {
+      people: folk.people, mods: folk.mods,
       world: world.id, kind: x.kind, level: 'world', town: null, closed: area, name: nameIn(x.name), amount: unit(x.amount, 0.5, what + ': amount'),
       ver: 0, canon: false, page: page ? page.id : null, from, until, gen: null, sketch: null, by: 'claude', terrain: groundIn(x.ground, x.kind, what),
       tint: tintIn(x.colour, x.kind, what), mark: markIn(x.landmark, x.centre, x.kind, what), trees: treesIn(x.trees, x.kind, what), market, pts
@@ -939,6 +995,7 @@ async function changeOnMap(a) {
       if ('trees' in c) f.trees = treesIn(c.trees, kind, 'trees');
       if ('landmark' in c || 'centre' in c) f.mark = markIn(c.landmark, c.centre, kind, 'landmark or centre');
       check(f.from == null || f.until == null || f.from <= f.until, 'The first year comes before the last.');
+      townIn(c, f, data.pages, quote(Atlas.nameOf(sh, pages) || kindWord(sh.kind)));
       body.remove.push(sh.id);
       body.add.push(f);
       if (Atlas.isTown(sh) && Atlas.isTown(f)) body.add.push(...streetsOf(data, sh));
@@ -992,7 +1049,7 @@ async function placePins(a) {
   const pins = a.pins.map((x, i) => {
     check(x && typeof x === 'object', 'Pin ' + (i + 1) + ': give its wiki page and where it goes.');
     const page = pickPage(data.pages, x.wiki_page);
-    check(x.route == null || x.route === 'road' || x.route === 'straight', 'A route is road or straight.');
+    check(x.route == null || ['road', 'water', 'straight'].includes(x.route), 'A route is road, water or straight.');
     return { world: world.id, page: page.id, at: g.toMap([x.at], 'Pin ' + (i + 1) + ': at')[0], year: yearOf(x.year, 'year'), route: x.route || 'road', title: page.title };
   });
   const titles = pins.map((p) => p.title);

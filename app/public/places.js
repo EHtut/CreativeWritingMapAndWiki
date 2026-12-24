@@ -79,6 +79,7 @@
       baths: { name: 'Bathhouse', words: 'bathhouse|baths|bath|springs|pools', long: 1.3, near: 'water', plan: 'r 0 0 96 70|o 0 -34 20|c -24 4 17|c 24 4 17|i -7 4 7 4' },
       tower: { name: 'Tower', words: 'tower|spire|observatory|belfry|minaret', long: 1, plan: 'r 0 28 34 34|o 0 -6 38|c 0 -6 25|c 0 -6 10' },
       graves: { name: 'Graveyard', words: 'graveyard|cemetery|crypt|crypts|mausoleum|tomb|tombs|graves', long: 1.3, plan: 'g 0 0 98 98|r 24 -22 32 26|r 24 -4 12 14|i -36 -36 -36 -24|i -18 -36 -18 -24|i 0 -36 0 -24|i -36 -8 -36 4|i -18 -8 -18 4|i 0 -8 0 4|i -36 20 -36 32|i -18 20 -18 32|i 0 20 0 32|i 18 20 18 32|i 36 20 36 32' },
+      house: { name: 'House', words: 'cottage|hovel|home|farmhouse', long: 1.15, plan: 'r 0 0 96 94|i -20 0 20 0|i -48 -47 -20 0|i -48 47 -20 0|i 48 -47 20 0|i 48 47 20 0' },
       other: { name: 'Something else', words: '', long: 1.35, plan: 'r 0 0 96 80|i -22 0 22 0|i -48 -40 -22 0|i -48 40 -22 0|i 48 -40 22 0|i 48 40 22 0' }
     };
     for (const id in BUILDINGS) BUILDINGS[id].plan = BUILDINGS[id].plan.split('|').map((x) => { const [what, ...n] = x.split(' '); return [what].concat(n.map(Number)); });

@@ -481,6 +481,7 @@ button.plate-frame.is-empty:hover { color: var(--ink); border-color: var(--ink);
 .wmap-box { margin-top: 16px; padding: 14px 18px 16px; border: 1px solid var(--rule); border-radius: 4px; background: var(--page-2); }
 .wmap-h { margin: 0 0 4px; font: italic 400 20px/1.2 var(--serif); }
 .wmap-box .wmap-list { margin: 0 0 12px; font-size: 14px; }
+.wrace-n { display: block; } .wrace-h3 { margin: 0 0 4px; font: 600 13px/1.3 var(--sans); color: var(--ink-2); }
 .wmap-list li { padding: 7px 0; border-bottom: 1px solid var(--rule); }
 .wmap-list li:last-child { border-bottom: 0; }
 .wmap-box > .small { margin: 0 0 12px; }
@@ -625,7 +626,8 @@ tr.is-found { outline-offset: -2px; }
 /* A plate drawn in ink on paper: dark ink on cream pages, cream and gold ink on dark ones. */
 main:has(> .atlas) { max-width: none; padding: 0; }
 .atlas {
-  --sea: light-dark(#e3d4b2, #142c2a); --sea-line: light-dark(#7e6c55, #4f7a6c); --land: light-dark(#f3ead6, #221d17); --coast: light-dark(#2b2118, #e8dabd);
+  --in-wall: light-dark(#4a3a2b, #cdbd9d); --in-wood: light-dark(#efdfbf, #3b3024); --in-stone: light-dark(#e6dfcd, #38352f); --in-tile: light-dark(#ecd8bd, #45342c); --in-earth: light-dark(#dfcda6, #312b1f); --in-sand: light-dark(#ead9ac, #4d422e); --in-cloth: light-dark(#c98f78, #85503f); --in-made: light-dark(#d3b384, #6d5839); --in-fire: light-dark(#e0a050, #c98a3a); --in-paper: light-dark(#fbf5e6, #cfc4ab);
+  --sewer: light-dark(#cdd6cd, #1f3f3b); --sea: light-dark(#e3d4b2, #142c2a); --sea-line: light-dark(#7e6c55, #4f7a6c); --land: light-dark(#f3ead6, #221d17); --coast: light-dark(#2b2118, #e8dabd);
   --map-ink: light-dark(#33281d, #d9cbad); --glyph: light-dark(#6a5d4c, #a89c84); --map-name: light-dark(#453828, #ded1b6); --map-label: light-dark(#75604a, #d6b46a); --river: light-dark(#4b6878, #7fa6b8); --road: light-dark(#6b5843, #a3967b);
   --border-line: light-dark(#8c3b33, #d06a5f); --map-pencil: light-dark(#5d4e3c, #bcb19c); --city: light-dark(#f3ead6, #d6b46a); --city-ink: light-dark(#2b2118, #1a1611);
   --pin-ink: light-dark(#ffffff, #1a1611); --plate: light-dark(#a8946c, #8f7a49); --house: light-dark(#76624a, #a6957a);
@@ -640,6 +642,7 @@ main:has(> .atlas) { max-width: none; padding: 0; }
   --g-savanna: light-dark(#e6dc98, #5c572a); --g-desert: light-dark(#f5da98, #886a3b); --g-badlands: light-dark(#e6b48c, #744329); --g-jungle: light-dark(#a9cb8f, #1f472d);
   --g-woodland: light-dark(#c3d2a2, #283c24); --g-wetland: light-dark(#b7d2c2, #294644); --g-moor: light-dark(#d9c7d1, #4a3949); --g-tundra: light-dark(#d5dacd, #4e554f);
   /* The colours of countries (TINTS in atlas.js). */
+  --race-1: light-dark(#2f66bd, #4a8fdd); --race-2: light-dark(#dd6a2c, #dd6c33); --race-3: light-dark(#0c9f84, #169c86); --race-4: light-dark(#d69a14, #c98f1c); --race-5: light-dark(#dd789f, #d6568a); --race-6: light-dark(#2f7d25, #2f9e3a); --race-7: light-dark(#6650c4, #9186e0); --race-8: light-dark(#cc4440, #e06a64); --race-more: light-dark(#b9ad97, #6d6455);
   --c-red: light-dark(#bf4337, #dd6f60); --c-orange: light-dark(#cc7222, #e0954c); --c-gold: light-dark(#ac8a12, #d8b848); --c-green: light-dark(#4a8537, #82b86b); --c-teal: light-dark(#23847a, #58b6a9);
   --c-blue: light-dark(#3a69b0, #7da5df); --c-violet: light-dark(#7a50a6, #ad89d3); --c-rose: light-dark(#b34176, #dc7fa9); --c-brown: light-dark(#7c5436, #b48e6a); --c-grey: light-dark(#6a6b73, #a7a9b0);
   --g-snow: light-dark(#f5f9fb, #7b8890); --g-rock: light-dark(#dacfbd, #413b36); --g-ash: light-dark(#c2b9b3, #312d32); --g-shore: light-dark(#f4e2b2, #7d6845);
@@ -694,6 +697,55 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .mapsvg .m-coast { stroke: var(--coast); stroke-width: 2px; }
 .mapsvg .m-riv { fill: var(--river); stroke: var(--river); }
 .mapsvg .m-rivin { fill: var(--sea); }
+/* (a waterway has even banks, dug straight; a shipping lane is dashed over the sea; a tunnel is a road that's dashed on both sides) */
+.mapsvg .m-dug { stroke: var(--river); stroke-linecap: butt; }
+.mapsvg .m-dugin { stroke: var(--sea); stroke-linecap: butt; }
+.mapsvg .m-basin { stroke: var(--river); stroke-linecap: square; }
+.mapsvg .m-basinin { stroke: var(--sea); stroke-width: 1.9; stroke-linecap: square; }
+.mapsvg .m-lock { stroke: var(--map-ink); stroke-width: 1.3px; }
+.mapsvg .m-sealane { stroke: var(--river); stroke-width: 1.5px; stroke-dasharray: 9 6; opacity: .9; }
+.mapsvg .m-ship { fill: var(--home); stroke: var(--home-ink); stroke-width: 1px; stroke-linejoin: round; }
+.mapsvg .m-tunnel { stroke: var(--road); stroke-dasharray: 5 4; stroke-linecap: butt; }
+.mapsvg .m-tunnelin { stroke: var(--track); stroke-linecap: butt; }
+.mapsvg .m-mouth { fill: var(--map-ink); stroke: var(--track); stroke-width: 1px; }
+.mapsvg .is-low .m-tunnel { stroke: var(--map-ink); stroke-dasharray: none; }
+.mapsvg .m-below { stroke: var(--map-ink); stroke-width: 1.3px; stroke-dasharray: 4 4; stroke-linecap: butt; opacity: .7; }
+.mapsvg .m-veil { fill: var(--land); fill-opacity: .74; }
+.mapsvg .m-pipe { stroke: var(--river); stroke-linejoin: round; }
+.mapsvg .m-pipein { stroke: var(--sewer); stroke-linejoin: round; }
+.mapsvg .m-pass { stroke: var(--map-ink); stroke-linejoin: round; }
+.mapsvg .m-passin { stroke: var(--track); stroke-linejoin: round; }
+.mapsvg .m-flow { stroke: var(--river); stroke-width: 1px; }
+.mapsvg .m-grate { fill: var(--land); stroke: var(--river); stroke-width: 1.1px; }
+.mapsvg .m-fall { stroke: var(--map-ink); stroke-width: 1.8px; }
+.mapsvg .m-stair { fill: var(--track); stroke: var(--map-ink); stroke-width: 1.2px; }
+.mapsvg .m-step { stroke: var(--map-ink); stroke-width: 1px; }
+/* What's happened to a town, on its street map (scars.js). */
+.m-scars path { fill: none; stroke: none; stroke-linecap: round; stroke-linejoin: round; }
+.m-scars .s-snow { fill: light-dark(rgba(251, 253, 255, .15), rgba(146, 168, 188, .08)); } .m-scars .s-ash { fill: light-dark(#33281f, #050403); opacity: .057; } .m-scars .s-bare { fill: light-dark(#c39a4c, #8a6a30); opacity: .055; } .m-scars .s-curse { fill: light-dark(#5d3f80, #4a2675); opacity: .068; } .m-scars .s-fade { fill: var(--page); opacity: .072; }
+.m-scars .s-trod { stroke: light-dark(#a99a80, #2e343a); stroke-width: calc(0.3px * var(--hold, 1)); opacity: .4; } .m-scars .s-withered { fill: light-dark(#bb9a58, #6b5630); opacity: .75; } .m-scars .s-dry { stroke: light-dark(#7c5b2c, #b39256); stroke-width: calc(0.04px * var(--hold, 1)); opacity: .7; } .m-scars .s-mud { fill: light-dark(#b2966a, #4d3f2b); opacity: .45; }
+.m-scars .s-flood { fill: light-dark(#bccfcd, #1d4544); opacity: .88; } .m-scars .s-shoreline { stroke: var(--river); stroke-width: calc(0.1px * var(--hold, 1)); opacity: .85; } .m-scars .s-ripple { stroke: var(--river); stroke-width: calc(0.05px * var(--hold, 1)); opacity: .3; }
+.m-scars .s-trench { stroke: var(--map-ink); stroke-width: calc(0.075px * var(--hold, 1)); } .m-scars .s-breach { fill: light-dark(#cdb88e, #40372a); } .m-scars .s-bricks { fill: var(--stone); stroke: var(--map-ink); stroke-width: calc(0.03px * var(--hold, 1)); } .m-scars .s-crack { stroke: light-dark(#2f1d47, #08040e); stroke-width: calc(0.1px * var(--hold, 1)); opacity: .85; }
+.m-scars .s-snowed { fill: light-dark(#fcfeff, #ccd8e2); } .m-scars .s-snowGreat { fill: light-dark(#fcfeff, #ccd8e2); opacity: .55; } .m-scars .s-snowShade { fill: light-dark(#7f95ab, #45586b); opacity: .42; } .m-scars .s-snowInk { stroke: light-dark(#5c6570, #26313c); stroke-width: calc(0.04px * var(--hold, 1)); opacity: .75; }
+.m-scars .s-cinder { fill: light-dark(#8f7f6b, #1c1814); } .m-scars .s-char { fill: light-dark(#5f5145, #0f0c0a); } .m-scars .s-broken { fill: light-dark(#2d2119, #92846c); } .m-scars .s-hole { fill: light-dark(#2a2019, #110d0a); } .m-scars .s-rubble { fill: light-dark(#4d4032, #6f6350); } .m-scars .s-ember { fill: light-dark(#e8722a, #ff9440); }
+.m-scars .s-frame { fill: light-dark(#dcc69b, #4b3f2e); } .m-scars .s-timber { stroke: light-dark(#8a5f2c, #d0a566); stroke-width: calc(0.055px * var(--hold, 1)); } .m-scars .s-fresh { fill: light-dark(#cfad74, #a98955); } .m-scars .s-freshShade { fill: light-dark(rgba(92, 54, 14, .3), rgba(30, 18, 6, .36)); } .m-scars .s-freshInk { stroke: light-dark(#6b4517, #3b2a14); stroke-width: calc(0.04px * var(--hold, 1)); }
+.m-scars .s-scaffold { stroke: light-dark(#6d4a22, #d3a868); stroke-width: calc(0.045px * var(--hold, 1)); } .m-scars .s-shut { stroke: light-dark(#ad2a20, #e2685c); stroke-width: calc(0.1px * var(--hold, 1)); } .m-scars .s-wild { fill: var(--crown); stroke: var(--crown-ink); stroke-width: calc(0.05px * var(--hold, 1)); } .m-scars .s-wildShade { fill: light-dark(rgba(42, 26, 12, .2), rgba(13, 10, 7, .26)); }
+.m-scars .s-tent { fill: light-dark(#fbf3e0, #c3b491); } .m-scars .s-tentInk { stroke: var(--map-ink); stroke-width: calc(0.04px * var(--hold, 1)); } .m-scars .s-stall { fill: light-dark(#fdf6e6, #d6c9aa); stroke: var(--map-ink); stroke-width: calc(0.04px * var(--hold, 1)); } .m-scars .s-stripe { fill: light-dark(#bf4337, #c65b4e); }
+.m-scars .s-engine { fill: light-dark(#76542f, #a58355); } .m-scars .s-barrier { stroke: light-dark(#4d3119, #dcb983); stroke-width: calc(0.085px * var(--hold, 1)); } .m-scars .s-boat { fill: light-dark(#8f653a, #a77d4d); stroke: light-dark(#33221a, #1a120c); stroke-width: calc(0.04px * var(--hold, 1)); }
+.m-scars :is(.s-line, .s-flagA, .s-flagB, .s-flagC, .s-lamp, .s-banner, .s-pole) { opacity: var(--near, 1); }
+.m-scars .s-line { stroke: var(--map-ink); stroke-width: calc(0.035px * var(--hold, 1)); } .m-scars .s-flagA { fill: light-dark(#c23d31, #e07264); } .m-scars .s-flagB { fill: light-dark(#dda21f, #eac25c); } .m-scars .s-flagC { fill: light-dark(#2f7f86, #6cbcc0); } .m-scars .s-lamp { fill: light-dark(#f0b429, #ffd76a); stroke: light-dark(rgba(120, 72, 8, .55), rgba(255, 205, 96, .3)); stroke-width: calc(0.07px * var(--hold, 1)); paint-order: stroke; }
+.m-scars .s-banner { fill: light-dark(#a52b22, #d0564a); stroke: var(--map-ink); stroke-width: calc(0.03px * var(--hold, 1)); } .m-scars .s-pole { stroke: var(--map-ink); stroke-width: calc(0.06px * var(--hold, 1)); } .m-scars .s-grave { stroke: var(--map-ink); stroke-width: calc(0.05px * var(--hold, 1)); }
+.m-scars .s-dead { stroke: light-dark(#4b3c30, #a3927a); stroke-width: calc(0.06px * var(--hold, 1)); } .m-scars .s-halo { fill: light-dark(#86d3a2, #7be0a0); opacity: .38; } .m-scars .s-glow { fill: light-dark(#eafff0, #d9ffe4); } .m-scars .s-smoke0, .m-scars .s-smoke1, .m-scars .s-smoke2 { fill: light-dark(#6f665d, #b5aba0); opacity: .2; }
+.m-in .in-wall { fill: var(--in-wall); stroke: var(--in-wall); stroke-width: 1px; stroke-linejoin: miter; }
+.m-in .in-wood { fill: var(--in-wood); } .m-in .in-stone { fill: var(--in-stone); } .m-in .in-tile { fill: var(--in-tile); } .m-in .in-earth { fill: var(--in-earth); } .m-in .in-sand { fill: var(--in-sand); }
+.m-in .in-wood, .m-in .in-stone, .m-in .in-tile, .m-in .in-earth, .m-in .in-sand { stroke: none; }
+.m-in .in-grain { fill: none; stroke: var(--map-ink); stroke-width: .7px; opacity: .15; }
+.m-in .in-flood { opacity: .6; } .m-in .in-water { fill: light-dark(#7fa9b0, #1c5559); stroke: light-dark(#7fa9b0, #1c5559); stroke-width: 1px; } .m-in .is-fallen .in-wall { fill: light-dark(#1d140c, #a3927a); fill-rule: evenodd; stroke: none; opacity: .55; }
+.m-in .in-window { fill: var(--in-paper); stroke: var(--in-wall); stroke-width: .8px; }
+.m-in .in-leaf { fill: none; stroke: var(--map-ink); stroke-width: 1.5px; }
+.m-in .in-line { fill: none; stroke: var(--map-ink); stroke-width: .9px; opacity: .72; }
+.m-in .in-set { stroke: var(--map-ink); stroke-width: 1px; fill: var(--in-made); }
+.m-in .in-set-stone { fill: var(--stone); } .m-in .in-set-cloth { fill: var(--in-cloth); } .m-in .in-set-water { fill: var(--sewer); } .m-in .in-set-fire { fill: var(--in-fire); } .m-in .in-set-paper { fill: var(--in-paper); }
 .mapsvg .m-canal { stroke: var(--river); stroke-width: .95; stroke-linecap: butt; }
 .mapsvg .m-canalin { stroke: var(--sea); stroke-width: .8; stroke-linecap: butt; }
 .mapsvg .m-trail { stroke: var(--map-ink); stroke-width: .13; stroke-dasharray: .42 .34; opacity: .7; }
@@ -769,16 +821,10 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .atlas .lb-note { font-family: var(--hand); font-weight: 500; color: var(--map-pencil); transform: translateY(-70%) rotate(-4deg); transform-origin: 0 50%; }
 .atlas .lb-note.is-picked { outline: 2px dashed var(--gilt); outline-offset: 4px; }
 .mpin { position: absolute; width: 0; height: 0; }
-.mpin-svg { position: absolute; left: -24px; top: -44px; overflow: visible; }
-.mpin-svg path { stroke-width: 1.6; }
-.mpin-svg .head { stroke: var(--land); stroke-width: 2; }
-.mpin-svg .head.is-picked { stroke: var(--gilt); stroke-width: 3; }
-.mpin-svg text { font: 600 13px var(--sans); fill: var(--pin-ink); text-anchor: middle; }
 .mpin-icon { position: absolute; left: -8px; top: -8px; overflow: visible; fill: var(--map-ink); }
 .mpin-icon.is-now { fill: var(--red); }
 .mpin-icon.is-picked { stroke: var(--gilt); stroke-width: 2.5; }
 .atlas .mpin-label { left: 0; top: 0; }
-.atlas .mpin-name { top: -37px; font: 600 13px var(--sans); color: var(--map-ink); }
 .town { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: none; }
 .town:focus-visible { outline-offset: -8px; }
 .tdot { position: relative; width: 15px; height: 15px; border-radius: 50%; background: var(--city); border: 2px solid var(--city-ink); }
@@ -788,6 +834,9 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .tdot.is-picked { box-shadow: 0 0 0 3px var(--gilt); }
 .tdot.is-ruin { background: var(--land); border-color: var(--red); }
 .tdot.is-ruin::after { background: var(--red); }
+/* What's happened to a town, under its dot. */
+.tmods { position: absolute; left: 50%; transform: translateX(-50%); overflow: visible; }
+.tmods rect { fill: var(--land); stroke: var(--map-ink); stroke-width: 1px; } .tmods path { fill: none; stroke: var(--map-ink); stroke-width: 2.3px; stroke-linecap: round; stroke-linejoin: round; } .tmods .is-woe { stroke: var(--red); }
 /* A landmark is a picture cut out of paper, --mark across. */
 .mk { flex: none; width: 24px; height: 24px; overflow: visible; }
 .mk path { fill: var(--home); stroke: var(--home-ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -801,16 +850,22 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .hall.is-open .hall-ink { stroke: currentColor; stroke-width: 1.4; stroke-dasharray: 3 2.4; }
 .town .mk { width: var(--mark); height: var(--mark); }
 .town.is-picked .mk { border-radius: 30%; box-shadow: 0 0 0 3px var(--gilt); }
-/* People are pawns: their portrait from the wiki on a stand, ringed in their colour (--pawn). */
-.pawn-svg { position: absolute; left: 0; top: 0; overflow: visible; }
-.pawn-svg path { fill: none; stroke-width: 1.8; stroke-linecap: round; }
-.atlas .pawn { position: absolute; top: -52px; display: grid; place-items: center; width: 32px; height: 32px; margin-left: -16px; overflow: hidden; border: 2.5px solid var(--pawn); border-radius: 50%; background: var(--land); box-shadow: 0 1px 4px rgba(0, 0, 0, .4); pointer-events: auto; cursor: pointer; text-decoration: none; transition: transform .12s; }
-.atlas .pawn:hover { transform: scale(1.14); }
+/* People are pawns: their portraits from the wiki, --s across, ringed in their colours (--pawn), over
+   a stand that's in the map's ink where several share it. */
+.stand { position: absolute; left: 0; top: 0; overflow: visible; }
+.stand path { fill: none; stroke: var(--pawn, var(--map-ink)); stroke-width: 1.8; stroke-linecap: round; }
+.stand .edge { stroke: var(--land); stroke-width: 5; opacity: .6; }
+.stand .feet { fill: var(--pawn, var(--map-ink)); stroke: none; }
+.face { position: absolute; width: 0; height: 0; }
+.face.is-picked, .face.is-going { z-index: 1; }
+.face:hover { z-index: 2; }
+.atlas .pawn { position: absolute; left: calc(var(--s) / -2); top: calc(var(--s) / -2); display: grid; place-items: center; width: var(--s); height: var(--s); overflow: hidden; border: 2.5px solid var(--pawn); border-radius: 50%; background: var(--land); box-shadow: 0 1px 4px rgba(0, 0, 0, .4); pointer-events: auto; cursor: pointer; text-decoration: none; transition: transform .12s; }
+.atlas .pawn:hover { transform: scale(var(--up)); }
 .pawn img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; pointer-events: none; }
-.pawn.no-face { background: var(--pawn); color: var(--pin-ink); font: 600 14px var(--sans); }
-.pawn.is-picked { box-shadow: 0 0 0 3px var(--gilt), 0 1px 4px rgba(0, 0, 0, .4); }
-.atlas .pawn-name { top: -71px; transform: translateX(-50%); font: 600 13px var(--sans); color: var(--map-ink); opacity: 0; transition: opacity .12s; }
-.atlas .pawn:hover + .pawn-name, .atlas .pawn-name.is-on { opacity: 1; }
+.pawn.no-face { background: var(--pawn); color: var(--pin-ink); font: 600 calc(var(--s) * .44) var(--sans); }
+.face.is-picked .pawn { box-shadow: 0 0 0 3px var(--gilt), 0 1px 4px rgba(0, 0, 0, .4); }
+.atlas .pawn-name { position: absolute; left: 0; bottom: calc(var(--s) / 2 + 9px); transform: translateX(-50%); padding: 3px 9px 4px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--page-2); box-shadow: 0 1px 5px rgba(0, 0, 0, .3); font: 17px/1.1 var(--serif); color: var(--ink); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.atlas .pawn:hover + .pawn-name, .face.is-picked .pawn-name { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .atlas .pawn, .atlas .pawn-name { transition: none; } }
 
 /* The plate's frame, compass, scale, tools and notes. */
@@ -824,9 +879,21 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .atlas .scale-text { position: static; margin-bottom: 5px; font: 15px var(--read); }
 .scale-bar { display: block; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .panel { background: var(--page-2); border: 1px solid var(--rule-2); border-radius: 8px; }
+.map-floors { position: absolute; top: 80px; right: 24px; display: flex; gap: 2px; padding: 4px; }
+.map-floors[hidden] { display: none; }
+.map-floors button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 5px; background: none; color: var(--ink); font: 14px var(--ui, inherit); cursor: pointer; }
+.map-floors button:hover { background: var(--pending); }
+.map-floors button[aria-pressed="true"] { background: var(--btn); color: var(--btn-ink); }
 .map-tools { position: absolute; left: 24px; top: 24px; display: flex; flex-direction: column; gap: 2px; padding: 5px; }
+/* (in a window that's too short for all twelve in a row, they stand two by two, clear of the compass) */
+@media (max-height: 940px) and (min-width: 761px) {
+  .map-tools { display: grid; grid-template-columns: 44px 44px; }
+  .map-tools .tb-rule { grid-column: 1 / -1; }
+  .mapbox .crumbs { max-width: calc(100% - 166px); }
+}
 .tb { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink); }
 .tb:hover { background: var(--page-3); }
+.mapbox.is-under .nm:not(.is-low), .mapbox.is-under .face, .mapbox.is-under .stand { opacity: .45; }
 .tb[aria-pressed="true"] { background: var(--btn); color: var(--btn-ink); }
 .tb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .tb-rule { height: 1px; margin: 4px 6px; background: var(--rule); }
@@ -957,6 +1024,20 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .sw-auto { background: conic-gradient(var(--g-plains) 25%, var(--g-desert) 0 50%, var(--g-woodland) 0 75%, var(--g-snow) 0); }
 .sw-autoc { background: conic-gradient(var(--c-red) 25%, var(--c-gold) 0 50%, var(--c-green) 0 75%, var(--c-blue) 0); }
 .sel-actions { margin-top: 14px; }
+.sel-rooms .field { margin-top: 6px; }
+.folk { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 13px; }
+.folk-h { margin: 0; font: 600 14px/1.3 var(--sans); }
+.folk-n { margin: 4px 0 0; } .folk-n strong { font: 500 21px/1.2 var(--serif); }
+.folk-bar { display: flex; gap: 2px; height: 14px; margin-top: 10px; }
+.folk-bar span { min-width: 3px; } .folk-bar span:first-child { border-radius: 4px 0 0 4px; } .folk-bar span:last-child { border-radius: 0 4px 4px 0; } .folk-bar span:only-child { border-radius: 4px; }
+.folk-list { margin-top: 10px; } .folk-list li { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 0; }
+.folk-list .sw { flex: none; } .folk-who { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; } .folk-who .muted { display: block; font-size: 12px; font-weight: 400; } .folk-who .linkish { min-height: 24px; font-size: 12px; font-weight: 400; }
+.folk-list .field { flex: none; width: 58px; min-height: 34px; padding: 4px 6px; text-align: right; } .folk-rest { padding-right: 34px; }
+.folk-x { flex: none; width: 26px; min-height: 32px; border: 0; border-radius: 4px; background: none; color: var(--ink-2); font: 18px/1 var(--sans); } .folk-x:hover { background: var(--page-3); color: var(--ink); }
+.folk-add { display: flex; gap: 6px; margin-top: 8px; } .folk-add .field { flex: 1; min-width: 0; }
+.folk-mods li { padding: 8px 0; border-bottom: 1px solid var(--rule); } .folk-mods li.is-past { opacity: .6; }
+.mod-h, .mod-y { display: flex; align-items: center; gap: 6px; } .mod-n { flex: 1; min-width: 0; font-weight: 500; } .mod-h .field { flex: none; width: 92px; min-height: 34px; padding: 4px 6px; } .mod-y { margin-top: 6px; } .mod-y .field { flex: 1; min-width: 0; min-height: 34px; padding: 4px 8px; }
+.mod-i { flex: none; width: 20px; height: 20px; color: var(--ink-2); }
 .sel-zoom { width: 100%; min-height: 44px; margin-top: 10px; }
 .sel-years { display: flex; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .sel-year { flex: 1 1 0; min-width: 0; font-size: 13px; color: var(--ink-2); }
@@ -1030,6 +1111,7 @@ main:has(> .atlas) { max-width: none; padding: 0; }
   .tb { flex: 1 1 0; width: auto; min-width: 0; max-width: 44px; }
   .tb-rule { width: 1px; height: auto; margin: 6px 2px; }
   .crumbs { top: 12px; right: 12px; max-width: calc(100% - 24px); }
+  .crumbs > :nth-last-child(n+4) { display: none; } /* (where you are, and what that's in) */
   .compass { left: 22px; bottom: 72px; }
   .atlas .map-toast { right: 12px; bottom: 72px; max-width: calc(100% - 24px); }
   .chooser { max-width: calc(100% - 24px); }

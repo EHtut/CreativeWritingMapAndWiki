@@ -1,0 +1,11 @@
+# What you write is kept here, on your computer: your books, your wiki, your map. It never goes into git.
+/library/
+*.bak
+
+# Left by the system or an editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+node_modules/

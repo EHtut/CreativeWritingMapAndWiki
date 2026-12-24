@@ -1,0 +1,14 @@
+{
+  "name": "writing-planning-tool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local app for keeping a book series straight: your books, chapters and plans, saved as plain files on this computer.",
+  "license": "MIT",
+  "scripts": {
+    "start": "node app/server.js --open",
+    "test": "node --test \"app/tests/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

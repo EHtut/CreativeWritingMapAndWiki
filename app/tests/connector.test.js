@@ -427,6 +427,39 @@ test('countries, landmarks, and what stands in the middle of a town', async (t) 
   await no('draw_on_map', { shapes: [{ kind: 'landmark', points: [[0, 0]], centre: 'castle' }] }, /centre goes with a town or a city only/);
 });
 
+test('what the writer makes canon all at once, Claude can’t change, erase, undo or grow over', async (t) => {
+  const at = place(t, 'canon'), srv = await start({ port: 0, library: at.dir }), c = await at.on(srv.port);
+  t.after(() => srv.close());
+  const map = async () => (await (await fetch(srv.url + '/api/map')).json()).shapes, box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const canon = async (ids, on) => { const r = await fetch(srv.url + '/api/map/canon', { method: 'POST', headers: { 'X-WPT': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, canon: on }) }); assert.equal(r.status, 200); };
+  let r = await c.call('draw_lands', { lands: [{ outline: box(-60, -30, 60, 30), name: 'The Reaches', realistic: false }] });
+  assert.ok(!r.error, r.text);
+  r = await c.call('draw_on_map', { shapes: [{ kind: 'forest', points: box(-30, 0, 30, 24), name: 'The Farwoods' }, { kind: 'town', points: [[0, -20]], name: 'Hythe' }] });
+  assert.ok(!r.error, r.text);
+  const ids = (await map()).map((x) => x.id);
+  assert.equal(ids.length, 3);
+
+  await canon(ids, true);
+  const settled = await map();
+  for (const [tool, args] of [['erase_from_map', { ids: [ids[0]] }], ['change_on_map', { changes: [{ id: ids[2], name: 'Elsewhere' }] }]]) {
+    r = await c.call(tool, args);
+    assert.ok(r.error, tool);
+    assert.match(r.text, /is canon on the map: only the writer can change or erase it/);
+  }
+  r = await c.call('undo_map_change');
+  assert.ok(r.error);
+  assert.match(r.text, /^The writer has changed what that did since/);
+  r = await c.call('grow_world', { start_over: true, seed: 3, land: 0.3, details: false });
+  assert.ok(!r.error, r.text);
+  assert.deepEqual((await map()).filter((x) => ids.includes(x.id)), settled, 'all of it is as it was');
+  assert.match((await c.call('look_at_map', { picture: false })).text, /“The Reaches” \(land \w+\):[^\n]*CANON \(only the writer can change it\)/);
+
+  // Drafts again, they're Claude's to change too.
+  await canon(ids, false);
+  r = await c.call('erase_from_map', { ids: [ids[2]] });
+  assert.ok(!r.error, r.text);
+});
+
 test('Claude can say what a forest is made of, and is told what grows there', async (t) => {
   const at = place(t, 'woods'), srv = await start({ port: 0, library: at.dir }), c = await at.on(srv.port);
   t.after(() => srv.close());

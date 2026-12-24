@@ -166,7 +166,9 @@
   // rank (the more important, the higher), spots }]. o: { k, blocks (what names keep off, but for
   // the names of the thing itself: [{ box: [x0, y0, x1, y1], of }], in pixels from the map's own
   // origin), peaks (boxes of mountains, the same, which names keep off if they can), halls (the same
-  // of a street map's great buildings), under (from inkOf), was (what this answered before), must (the id of a name that has to be there) }.
+  // of a street map's great buildings), under (from inkOf), was (what this answered before), stay
+  // (how much better another spot must be for a name to move from where it was, if not STAY), must
+  // (the id of a name that has to be there) }.
   // Answers a Map from id to { spot, box }, without the names that wait.
   function lay(names, o) {
     const out = arrange(names, o);
@@ -183,7 +185,7 @@
       const spots = n.spots.map((s) => {
         const x = s.at[0] * k + s.dx, y = s.at[1] * k + s.dy, box = [x - s.w / 2, y - s.h / 2, x + s.w / 2, y + s.h / 2];
         reach = reach ? [Math.min(reach[0], box[0]), Math.min(reach[1], box[1]), Math.max(reach[2], box[2]), Math.max(reach[3], box[3])] : box.slice();
-        return { s, box, cost: s.cost - (before && before.spot.key === s.key ? STAY : 0) };
+        return { s, box, cost: s.cost - (before && before.spot.key === s.key ? o.stay || STAY : 0) };
       });
       const off = blocks.filter((b) => b.of !== (n.of || n.id) && meet(b.box, reach, BESIDE[0], BESIDE[1])), over = peaks.filter((b) => meet(b.box, reach, 0, 0)), hide = halls.filter((b) => meet(b.box, reach, 0, 0));
       for (const sp of spots) {

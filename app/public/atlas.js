@@ -3025,6 +3025,30 @@
     return best;
   }
 
+  // A shape and all that's in it, out of a world's shapes: what mostly lies inside a land, a lake,
+  // a country, a region or a city (a border along the edge of one is its own), and the street maps
+  // of the towns there. Of a town, it's the town and its street map.
+  function holds(W, sh, shapes) {
+    const tw = isTown(sh), rings = tw || sh.closed ? shownOf(W, sh).filter((r) => r.closed && r.pts.length > 2).map((r) => ({ pts: r.pts, bb: L.bbox(r.pts), has: L.inRing(r.pts) })) : [];
+    const out = new Set([sh.id]);
+    if (rings.length && (!tw || sh.kind === 'city')) {
+      const within = (p) => rings.reduce((c, r) => (L.inBB(p, r.bb, 0) && r.has(p) ? !c : c), false);
+      const along = (p) => rings.some((r) => L.inBB(p, r.bb, 2) && L.lineDist(p, r.pts, true) < 2);
+      for (const x of shapes) {
+        if (x.level === 'city' || out.has(x.id)) continue;
+        // (drawn in a little, so that one with the same edge as this is in it)
+        const step = Math.max(1, x.pts.length / 40), c = x.closed ? L.centroid(x.pts) : null;
+        let n = 0, all = 0;
+        for (let i = 0; i < x.pts.length; i += step, all++) {
+          const p = x.pts[Math.floor(i)], q = c ? [L.lerp(c[0], p[0], 0.92), L.lerp(c[1], p[1], 0.92)] : p;
+          if (within(q) || (x.kind === 'border' && along(p))) n++;
+        }
+        if (n * 2 > all) out.add(x.id);
+      }
+    }
+    return shapes.filter((x) => out.has(x.id) || (x.level === 'city' && out.has(x.town)));
+  }
+
   /* ---------- Putting a line right ---------- */
 
   // The kinds whose line can be put right in part, each with what it's called ("its coast").
@@ -3302,6 +3326,6 @@
   return {
     lib: L, KINDS, CHOICES, GROUNDS, GROUNDED, groundNamed, TREES, INKS, DRAWN, treeNamed, woodOf, mixOf, TINTS, MARKS, BUILDINGS, markNamed, buildingNamed, buildingOf, standing, heartIn, BOUNDS, HOME, MAX_ZOOM,
     closedFor, seedOf, amountOf, round, isTown, landmarkOf, townOf, townOn, offTown, SIZES, remade, ringAt, evenRing, alive, nameOf, defaultName, ownName, untouched, fieldsOf,
-    R, MID, GLOBE, EDGES, SETTLED, redraw, edgesBy, shownOf, world, covers, glyphs, peaks, peaksOf, peakScale, footOf, footprint, slopes, plan, suggest, placeAt, shapesAt, roadNet, route
+    R, MID, GLOBE, EDGES, SETTLED, redraw, edgesBy, shownOf, world, covers, glyphs, peaks, peaksOf, peakScale, footOf, footprint, slopes, plan, suggest, placeAt, holds, shapesAt, roadNet, route
   };
 });

@@ -84,6 +84,10 @@ test('names stay where they were while you zoom, unless another place is much be
   const alone = towns([['a', [100, 100]]]), left = N.lay([{ id: 'a', rank: 1, spots: alone.names[0].spots.filter((s) => s.key === 'l') }], { k: 1 });
   assert.equal(N.lay(alone.names, { k: 1.02, was: left }).get('a').spot.key, 'l');
   assert.equal(N.lay(alone.names, { k: 1.02 }).get('a').spot.key, 'r');
+  // On paper they'd stay for more than that (a picture of what's on the screen has them where they are there).
+  const peaks = [{ box: left.get('a').box }];
+  assert.equal(N.lay(alone.names, { k: 1, was: left, peaks }).get('a').spot.key, 'r');
+  assert.equal(N.lay(alone.names, { k: 1, was: left, peaks, stay: 100 }).get('a').spot.key, 'l');
   // A place that costs a lot is given up, though.
   const st = N.stretches({ poly: ring(100, 100, 40) }), spots = N.inArea(st, 1, 60, 20, true), out = N.lay([{ id: 'w', rank: 1, spots: spots.filter((s) => s.key === 'l') }], { k: 1 });
   assert.notEqual(N.lay([{ id: 'w', rank: 1, spots }], { k: 1, was: out }).get('w').spot.key, 'l');

@@ -24,6 +24,28 @@ const sample = () => [
   shape({ id: 'strt01', kind: 'street', name: 'Ash Lane', level: 'city', town: 'town01', pts: [[514, 316], [520, 322], [526, 327]] })
 ];
 
+test('what’s in a place: all that lies mostly inside it, and the street maps there', () => {
+  const shapes = sample().concat([
+    shape({ id: 'isle01', kind: 'land', name: 'Gull Rock', pts: ring(900, 300, 30) }),
+    shape({ id: 'cave01', kind: 'landmark', name: 'Oswin’s Cave', closed: false, pts: [[440, 230]] }),
+    shape({ id: 'relm01', kind: 'country', name: 'Vael', pts: ring(400, 400, 150, 24) }),
+    shape({ id: 'city01', kind: 'city', name: 'Great Vael', pts: ring(330, 330, 30) }),
+    shape({ id: 'dist01', kind: 'district', name: 'Highgate', level: 'city', town: 'city01', pts: ring(330, 330, 10) }),
+    shape({ id: 'bord01', kind: 'border', name: '', pts: [[290, 298], [330, 292], [370, 298]] })
+  ]);
+  const W = A.world(shapes, new Map()), of = (id) => A.holds(W, shapes.find((x) => x.id === id), shapes).map((x) => x.id);
+  assert.deepEqual(of('land01'), shapes.map((x) => x.id).filter((id) => id !== 'isle01'), 'the whole island, and nothing off it');
+  assert.deepEqual(of('isle01'), ['isle01']);
+  // (Thornwick, the road's other end and the river's upper half are outside the country)
+  const realm = of('relm01');
+  for (const id of ['relm01', 'town02', 'city01', 'dist01']) assert.ok(realm.includes(id), id);
+  for (const id of ['land01', 'wood01', 'lake01', 'mnts01', 'cave01', 'isle01']) assert.ok(!realm.includes(id), id);
+  assert.deepEqual(of('town01'), ['town01', 'strt01'], 'a town has its street map');
+  assert.deepEqual(of('city01').filter((id) => id !== 'bord01'), ['city01', 'dist01']);
+  assert.deepEqual(of('wood01'), ['wood01', 'cave01'], 'the cave’s in the forest');
+  assert.deepEqual(of('rivr01'), ['rivr01'], 'and a line has nothing in it');
+});
+
 test('the same sketch always gives the same map, until another version is asked for', () => {
   const shapes = sample();
   const W1 = A.world(shapes, new Map()), W2 = A.world(sample(), new Map());
@@ -651,6 +673,46 @@ test('the server keeps the ground of a place, and cities with their street maps'
   srv = await start({ port: 0, library: dir });
   assert.deepEqual(await all(), before, 'it’s the same after starting again');
   assert.deepEqual([before.find((x) => x.id === realm.id).terrain, before.find((x) => x.id === city.id).market], ['moor', [452.12, 298]]);
+});
+
+test('many things on the map can be made canon at once, and drafts again', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wpt-canon-'));
+  let srv = await start({ port: 0, library: dir });
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const api = async (method, url, body) => {
+    const r = await fetch(srv.url + url, { method, headers: method === 'GET' ? {} : { 'x-wpt': '1', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  const all = async () => (await api('GET', '/api/map')).body.shapes, canonOf = async () => (await all()).map((x) => x.canon);
+  const ids = [];
+  for (const x of sample().slice(0, 5)) ids.push((await api('POST', '/api/map/shapes', { kind: x.kind, name: x.name, level: 'world', pts: x.pts })).body.item.id);
+  assert.deepEqual(await canonOf(), [false, false, false, false, false], 'everything starts as a draft');
+  await api('PATCH', '/api/map/shapes/' + ids[1], { canon: true });
+
+  // Only those that weren't canon yet are changed, and told of; what's gone from the map is no matter.
+  const before = await all();
+  let r = await api('POST', '/api/map/canon', { ids: [ids[0], ids[1], ids[2], ids[2], 'gonenow1'], canon: true });
+  assert.equal(r.status, 200, r.body.error);
+  assert.deepEqual(r.body.items.map((x) => [x.id, x.canon]), [[ids[0], true], [ids[2], true]]);
+  const after = await all();
+  assert.deepEqual(after.map((x) => x.canon), [true, true, true, false, false]);
+  assert.deepEqual(after.map((x) => x.changed), [r.body.items[0].changed, before[1].changed, r.body.items[1].changed, before[3].changed, before[4].changed]);
+  assert.deepEqual(after.map(({ canon, changed, ...x }) => x), before.map(({ canon, changed, ...x }) => x), 'and nothing else about them is');
+
+  // The same the other way, which is how it's undone.
+  r = await api('POST', '/api/map/canon', { ids: r.body.items.map((x) => x.id), canon: false });
+  assert.deepEqual(r.body.items.map((x) => x.id), [ids[0], ids[2]]);
+  assert.deepEqual(await canonOf(), [false, true, false, false, false]);
+  assert.deepEqual((await api('POST', '/api/map/canon', { ids: [], canon: true })).body, { items: [] });
+
+  for (const bad of [null, {}, { ids }, { ids: 'all', canon: true }, { ids, canon: 'yes' }, { ids: [7], canon: true }, { ids: ['../x'], canon: true }]) assert.equal((await api('POST', '/api/map/canon', bad)).status, 400, JSON.stringify(bad));
+  await api('POST', '/api/map/canon', { ids, canon: true });
+  await srv.close();
+  srv = await start({ port: 0, library: dir });
+  assert.deepEqual(await canonOf(), [true, true, true, true, true], 'and it’s in the file');
 });
 
 test('the map has worlds of its own: planets and moons, each with a map and a sky', async (t) => {

@@ -35,6 +35,12 @@
   land from its sketch (Make it realistic, on the land's card). What grows is ordinary shapes,
   swapped in all at once (/api/map/swap), which the note at the bottom can swap back.
 
+  What's drawn is a draft until it's made canon: by itself, on its card, or many things at once
+  (Make canon…), by their sort and the place they're in.
+
+  Save a picture… gives you the map as a file. It lays a second copy of the map out off the screen,
+  as big as the sheet of paper it's for, and has that painted (paper.js) as a PNG or a PDF.
+
   Changes made elsewhere, in another window or by Claude through the connector (connector.js),
   show as they happen: every two seconds the page asks the server what changed since it last
   looked (/api/map/changes), and loads the map again if anything did.
@@ -57,6 +63,7 @@
   const T = window.Terrain;
   const Gr = window.Ground;
   const Tr = window.Trim;
+  const Paper = window.Paper;
   const L = A.lib;
   const K = A.KINDS;
   const NS = 'http://www.w3.org/2000/svg';
@@ -107,6 +114,7 @@
   const ROUND = 0.72; // and by this zoom the world is round
   const MET = (ZM + ROUND) / 2; // (halfway there, the edges of a globe's map have met: ROLLED in space.js)
   const DEG = Math.PI / 180;
+  const GRAIN = { light: [0.30, 0.22, 0.12, 0.20], dark: [0.93, 0.87, 0.74, 0.09] }; // the specks in the paper: their colour (as filters have it), and how strong they are at most
   const EVENT_ICON = 'M8 1l6 7-6 7-6-7z';
   const OTHER_ICON = 'M4 4h8v8H4z';
   // A number for each street map atlas.js hands back, to tell when one has changed.
@@ -345,12 +353,11 @@
     el.svg.addEventListener('wheel', onWheel, { passive: false });
 
     // Paper grain over the map: dark specks on light pages, pale ones on dark (app.css picks).
-    const grainFilter = (id, values) => s('filter', { id, x: 0, y: 0, width: '100%', height: '100%' },
+    const grainFilter = (id, [r, g, b, a]) => s('filter', { id, x: 0, y: 0, width: '100%', height: '100%' },
       s('feTurbulence', { type: 'fractalNoise', baseFrequency: '0.8', numOctaves: '3', seed: '4' }),
-      s('feColorMatrix', { type: 'matrix', values }));
+      s('feColorMatrix', { type: 'matrix', values: [0, 0, 0, 0, r, 0, 0, 0, 0, g, 0, 0, 0, 0, b, 0, 0, 0, a, 0].join(' ') }));
     const grain = s('svg', { class: 'map-grain', 'aria-hidden': 'true' },
-      s('defs', null, grainFilter('grainD', '0 0 0 0 0.30 0 0 0 0 0.22 0 0 0 0 0.12 0 0 0 0.20 0'),
-        grainFilter('grainN', '0 0 0 0 0.93 0 0 0 0 0.87 0 0 0 0 0.74 0 0 0 0.09 0')),
+      s('defs', null, grainFilter('grainD', GRAIN.light), grainFilter('grainN', GRAIN.dark)),
       s('rect', { class: 'gd', width: '100%', height: '100%', filter: 'url(#grainD)' }),
       s('rect', { class: 'gn', width: '100%', height: '100%', filter: 'url(#grainN)' }));
 
@@ -434,7 +441,7 @@
   }
 
   const view = () => {
-    const vw = 1000 / M.cam.z, vh = vw * M.box.h / M.box.w;
+    const vw = M.paper ? M.paper.wide : 1000 / M.cam.z, vh = vw * M.box.h / M.box.w;
     return { vw, vh, vx: M.cam.x - vw / 2, vy: M.cam.y - vh / 2 };
   };
   // Keeps the view on the map (and, out in space, between the world close up and all the
@@ -530,10 +537,10 @@
   // again when the view leaves the window, or has zoomed far enough to need more of them or less.
   // (All of them in full, at every step of a drag, is what makes a big map lag.)
   function fitWindow(v, k) {
-    const W = M.W, lay = M.layers, was = M.win, size = Tr.sizeOf(k), edge = 26 / k; // (half as wide as the widest line, and a little more)
+    const W = M.W, lay = M.layers, was = M.win, size = Tr.sizeOf(M.paper ? k * M.paper.fine : k), edge = 26 / k; // (half as wide as the widest line, and a little more)
     const plain = !lay.ground, sketch = lay.sketch;
     if (was && was.W === W && was.size === size && was.plain === plain && was.sketch === sketch && v.vx - edge >= was.box[0] && v.vy - edge >= was.box[1] && v.vx + v.vw + edge <= was.box[2] && v.vy + v.vh + edge <= was.box[3]) return;
-    const pad = Math.max(v.vw, v.vh) * 0.3 + edge, w = Tr.frame([v.vx - pad, v.vy - pad, v.vx + v.vw + pad, v.vy + v.vh + pad], size), rough = Object.assign({}, w, { fine: 1 / w.k, curved: false }), angular = Object.assign({}, w, { curved: false });
+    const pad = (M.paper ? 0 : Math.max(v.vw, v.vh) * 0.3) + edge, w = Tr.frame([v.vx - pad, v.vy - pad, v.vx + v.vw + pad, v.vy + v.vh + pad], size), rough = Object.assign({}, w, { fine: 1 / w.k, curved: false }), angular = Object.assign({}, w, { curved: false });
     M.win = { W, plain, sketch, size, box: w.box, w, angular };
     drawSelLine();
     const closed = (pts) => ({ pts, closed: true }), line = (pts) => ({ pts, closed: false }), rings = (g) => g.rings || [g.poly];
@@ -603,8 +610,28 @@
     if (!G) { el.ground.setAttribute('visibility', 'hidden'); M.painted.key = null; return; }
     if (was && was.key === G && was.C === C) { el.ground.setAttribute('visibility', 'visible'); return; }
     M.painted.key = G;
-    // (it has a point for every few units of the map, so it's painted finer, and those run together:
-    // drawn as it is, they'd show close up)
+    const pen = groundPicture(G, C), big = pen.canvas, place = () => {
+      const [x0, y0, x1, y1] = G.box;
+      for (const [k, v] of [['x', x0], ['y', y0], ['width', x1 - x0], ['height', y1 - y0]]) el.ground.setAttribute(k, L.f2(v));
+      el.ground.setAttribute('visibility', 'visible');
+    };
+    if (M.paper) { M.paper.pics.set(el.ground, big); place(); return; }
+    const url = URL.createObjectURL(bitmapOf(pen.getImageData(0, 0, big.width, big.height))), img = new Image(), here = M, turn = ++M.groundTurn;
+    const show = () => {
+      if (M !== here || M.groundTurn !== turn || M.painted.key !== G) { URL.revokeObjectURL(url); return; }
+      if (M.groundUrl) URL.revokeObjectURL(M.groundUrl);
+      M.groundUrl = url;
+      place();
+      el.ground.setAttribute('href', url);
+    };
+    img.src = url;
+    img.decode().then(show, show); // (so that the old one stays until the new one's ready to show)
+  }
+  // The ground painted in these colours, on a canvas (answers with its context). It has a point for
+  // every few units of the map, so it's painted finer, and those run together: drawn as it is,
+  // they'd show close up.
+  const FINER = 3;
+  function groundPicture(G, C) {
     const pic = G.paint(C.ground), k = FINER, cv = document.createElement('canvas'), big = document.createElement('canvas'), pen = big.getContext('2d', { willReadFrequently: true });
     cv.width = pic.width;
     cv.height = pic.height;
@@ -614,20 +641,8 @@
     pen.imageSmoothingQuality = 'high';
     pen.filter = 'blur(' + 0.62 * k + 'px)';
     pen.drawImage(cv, 0, 0, big.width, big.height);
-    const url = URL.createObjectURL(bitmapOf(pen.getImageData(0, 0, big.width, big.height))), img = new Image(), here = M, turn = ++M.groundTurn;
-    const show = () => {
-      if (M !== here || M.groundTurn !== turn || M.painted.key !== G) { URL.revokeObjectURL(url); return; }
-      if (M.groundUrl) URL.revokeObjectURL(M.groundUrl);
-      M.groundUrl = url;
-      const [x0, y0, x1, y1] = G.box;
-      for (const [k, v] of [['x', x0], ['y', y0], ['width', x1 - x0], ['height', y1 - y0]]) el.ground.setAttribute(k, L.f2(v));
-      el.ground.setAttribute('href', url);
-      el.ground.setAttribute('visibility', 'visible');
-    };
-    img.src = url;
-    img.decode().then(show, show); // (so that the old one stays until the new one's ready to show)
+    return pen;
   }
-  const FINER = 3;
   // A picture as a file: a bitmap, with its points as they are. (A canvas can make a PNG of itself,
   // but it waits for the page to be idle first, for up to two seconds.)
   function bitmapOf({ width, height, data }) {
@@ -764,7 +779,7 @@
     shown(el.gJourney, lay.people);
     el.gJourney.style.opacity = L.f2(1 - 0.65 * t);
     const selShape = M.sel && M.sel.list === 'shapes' ? shapeById(M.sel.id) : null;
-    shown(el.regionLine, M.tool === 'sketch' || (selShape && selShape.kind === 'region'));
+    shown(el.regionLine, M.tool === 'sketch' || (selShape && selShape.kind === 'region') || (M.paper && W.regions.some((g) => g.sh.id === M.paper.of)));
     // The countries' colours grow fainter as the street maps come in.
     shown(el.gCountry, lay.countries);
     el.gCountry.style.opacity = L.f2(L.lerp(1, 0.45, t));
@@ -772,10 +787,7 @@
 
     const pct = (q) => [(q[0] - v.vx) / v.vw * 100, (q[1] - v.vy) / v.vh * 100];
     const inView = (q, m) => q[0] > -m && q[0] < 100 + m && q[1] > -m && q[1] < 100 + m;
-    const plans = t > 0.01 && lay.cities ? W.towns.filter((tw) => {
-      const R = tw.ring ? 14 : tw.r * 1.2;
-      return !(tw.bb[2] + R < v.vx || tw.bb[0] - R > v.vx + v.vw || tw.bb[3] + R < v.vy || tw.bb[1] - R > v.vy + v.vh);
-    }).map((tw) => [tw, A.plan(tw, W, M.plans)]) : [];
+    const plans = plansIn(v, t);
     const planKey = plans.map(([tw, P]) => tw.id + ':' + planId(P) + (M.ruins.has(tw.id) ? '!' : '')).join(',');
     const pins = pinsOut(k);
     layNames(z, k, t, plans, planKey, pins);
@@ -833,7 +845,7 @@
     drawPanels();
 
     // The scale bar: leagues on the world map, paces on a street map.
-    const leagues = t < 0.5, unitPx = leagues ? 2.4 * k : k / 42;
+    const leagues = t < 0.5, unitPx = (leagues ? 2.4 * k : k / 42) / (M.paper ? M.paper.big : 1);
     const nice = leagues ? [5, 10, 25, 50, 100, 200] : [25, 50, 100, 200, 500, 1000, 2000];
     let sv = nice[0];
     for (const n of nice) if (n * unitPx <= 150) sv = n;
@@ -847,6 +859,12 @@
     const zb = el.card.querySelector('[data-zoom-town]');
     if (zb) { const label = zoomLabel(zb.dataset.zoomTown); if (zb.textContent !== label) zb.textContent = label; }
   }
+
+  // The street maps of the towns in view: [[town, its street map]].
+  const plansIn = (v, t) => (t > 0.01 && M.layers.cities ? M.W.towns.filter((tw) => {
+    const R = tw.ring ? 14 : tw.r * 1.2;
+    return !(tw.bb[2] + R < v.vx || tw.bb[0] - R > v.vx + v.vw || tw.bb[3] + R < v.vy || tw.bb[1] - R > v.vy + v.vh);
+  }).map((tw) => [tw, A.plan(tw, M.W, M.plans)]) : []);
 
   // Where you are, at the top of the map: the world, its map (named by its largest land) and
   // the town whose street map is in view; out in space, the world; under the sky, the sky.
@@ -889,7 +907,7 @@
     const box = M.el.box, mode = M.mode;
     box.classList.toggle('is-space', mode === 'space');
     box.classList.toggle('is-sky', mode === 'sky');
-    if (M.panel && (mode === 'sky') !== (M.panel.type === 'stars')) closePanel();
+    if (M.panel && ((mode === 'sky') !== (M.panel.type === 'stars') || (mode !== 'map' && /^(canon|picture)$/.test(M.panel.type)))) closePanel();
     M.hoverWorld = null;
     M.el.svg.setAttribute('aria-label', mode === 'sky' ? 'The night sky. Arrow keys look around, plus and minus zoom, Escape goes back to the map.'
       : mode === 'space' ? 'Space. Arrow keys turn the world in front of you, plus and minus zoom.' : MAP_LABEL);
@@ -908,16 +926,15 @@
   const lettered = (canon, size, gap, color, upright) => inkName(size, gap, canon ? color : 'var(--map-name)', upright);
   const FACES = { hand: ['500', '--hand'], serif: ['400', '--serif'], italic: ['italic 400', '--serif'] }; // (your notes on the map are in your hand)
 
+  // (a canvas can't read custom properties, so a hidden probe on the map resolves the fonts)
+  const familyOf = (name) => { const { probe } = M.el; probe.style.fontFamily = 'var(' + name + ')'; return getComputedStyle(probe).fontFamily; };
+
   // A name's forms, in one line and in two (names.js), with their widths in ems.
   function formsOf(text, st) {
     const key = st.face + '|' + st.gap + '|' + text;
     let fs = M.forms.get(key);
     if (!fs) {
-      // (a canvas can't read custom properties, so a hidden probe on the map resolves the fonts)
-      if (!M.faces) {
-        const probe = M.el.probe, get = (name) => { probe.style.fontFamily = 'var(' + name + ')'; return getComputedStyle(probe).fontFamily; };
-        M.faces = { '--hand': get('--hand'), '--serif': get('--serif') };
-      }
+      if (!M.faces) M.faces = { '--hand': familyOf('--hand'), '--serif': familyOf('--serif') };
       const [weight, family] = FACES[st.face];
       M.ruler.font = weight + ' 100px ' + M.faces[family];
       fs = N.forms(text, (line) => M.ruler.measureText(line).width / 100 + st.gap * line.length);
@@ -941,11 +958,13 @@
   // maps' own.
   function namesNow(z, k, city, plans, pins) {
     const W = M.W, out = [], ws = nameScale(z);
+    // (on a sheet of paper, a name goes only where some of what it names is on the sheet too)
+    const sheet = view(), inside = ([x, y]) => x > sheet.vx && x < sheet.vx + sheet.vw && y > sheet.vy && y < sheet.vy + sheet.vh, onSheet = (q) => !M.paper || M.paper.of === 'view' || inside(q);
     const add = (id, text, st, rank, spots, more) => {
       const fs = more && more.rot != null ? formsOf(text, st).slice(0, 1) : formsOf(text, st), sizes = more && more.sizes || [1];
       out.push(Object.assign({
         id, st, rank, forms: fs, pick: { list: 'shapes', id },
-        spots: sizes.flatMap((u) => fs.flatMap((f, i) => spots(f.w * st.size * u, f.lines * st.size * u).map((sp) => Object.assign(sp, { form: i, line: st.size * u, key: sp.key + (i ? '/2' : '') + (u < 1 ? '*' + u : ''), cost: sp.cost + i * 1.2 + (1 - u) * 14 }))))
+        spots: sizes.flatMap((u) => fs.flatMap((f, i) => spots(f.w * st.size * u, f.lines * st.size * u).map((sp) => Object.assign(sp, { form: i, line: st.size * u, key: sp.key + (i ? '/2' : '') + (u < 1 ? '*' + u : ''), cost: sp.cost + i * 1.2 + (1 - u) * 14 })))).filter((sp) => onSheet(sp.at))
       }, more));
     };
     const span = (g) => { let sp = M.spans.get(g.poly); if (!sp) { sp = N.stretches(g); M.spans.set(g.poly, sp); } return sp; };
@@ -953,7 +972,12 @@
       for (const g of marksNow()) if (hasOwnName(g.sh)) add(g.id, g.sh.name, lettered(g.sh.canon, 17 * ws, 0.01, 'var(--map-ink)'), 46 + (g.sh.canon ? 5 : 0) + g.size, (w, ht) => N.beside(g.c, w, ht, markPx(g) / 2 - 1));
     };
     for (const x of pins) {
-      if (x.type === 'person') continue;
+      if (x.type === 'person') {
+        // (on paper there's no pointing at a face to see whose it is)
+        if (M.paper && inside(x.at)) add('pin:' + x.pin.id, x.page.title, inkName(15 * ws, 0.01, 'var(--map-ink)', true), 44, (w, ht) => [[-56, -1], [6, 1], [-56 - ht, -1], [6 + ht, 1], [-56 - 2 * ht, -1]]
+          .map(([dy, up], i) => ({ key: 'f' + i, at: x.at, dx: x.dx, dy: dy + up * ht / 2, w, h: ht, cost: i })).concat([[-1, 'l'], [1, 'r']].map(([side, key]) => ({ key, at: x.at, dx: x.dx + side * (w / 2 + 20), dy: -36, w, h: ht, cost: 1.5 }))), { pin: true, pick: null });
+        continue;
+      }
       add('pin:' + x.pin.id, x.page.title, inkName(16 * ws, 0, x.now ? 'var(--red)' : 'var(--map-ink)'), 40 + (x.now ? 5 : 0), (w, ht) => N.beside(x.at, w, ht, 8), { pin: true, pick: { list: 'pins', id: x.pin.id } });
     }
     if (city) {
@@ -968,6 +992,7 @@
           };
           const still = (w, ht) => [turned(at, lb.rot, w, ht)];
           if (lb.type === 'title') {
+            if (titled(lb.text)) return;
             // Above the town, or else below it or to a side, and as big as that has room for.
             const [x0, y0, x1, y1] = lb.box, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, text = lb.text + (M.ruins.has(tw.id) ? ' (ruins)' : ''), st = inkName(1, 0.16, null, true);
             const size = st.size = Math.max(30 * fz, Math.min(60, (x1 - x0) * k * 0.42 / formsOf(text, st)[0].w));
@@ -1002,13 +1027,13 @@
     }
     const named = (list, rank, size, gap, spots) => {
       for (const g of list) {
-        if (!hasOwnName(g.sh)) continue; // a placeholder name isn't lettered
+        if (!hasOwnName(g.sh) || titled(g.sh.name)) continue; // a placeholder name isn't lettered
         const big = L.clamp((g.bb[2] - g.bb[0] + g.bb[3] - g.bb[1]) / 120, 0, 9);
         add(g.sh.id, g.sh.name, lettered(g.sh.canon, size * ws, g.side === 'sea' ? gap * 0.67 : gap), rank + big, (w, ht) => spots(g, w, ht));
       }
     };
-    const across = (outside) => (g, w, ht) => N.inArea(span(g), k, w, ht, outside);
-    named(W.lands.filter((g) => g.sh !== M.mapLand), 80, 16, 0.12, across(true));
+    const across = (outside) => (g, w, ht) => N.inArea(span(g), k, w, ht, outside && onSheet(g.bb) && onSheet(g.bb.slice(2)));
+    named(W.lands.filter((g) => (M.paper && M.paper.of !== 'view') || g.sh !== M.mapLand), 80, 16, 0.12, across(true));
     named(W.regions, 70, 22, 0.3, across(false));
     // (a country's name is in capitals, in its own colour, and bigger the more land it has)
     if (M.layers.countries) for (const g of W.countries) {
@@ -1029,6 +1054,9 @@
     nameMarks();
     return out;
   }
+
+  // Whether it's what a sheet of paper is called, at the top of it.
+  const titled = (name) => !!M.paper && M.paper.title.toLowerCase() === String(name).trim().toLowerCase();
 
   // How big a town's dot is, from its middle to its edge.
   const dotOf = (tw) => (tw.ring ? 10 : 8);
@@ -1063,9 +1091,14 @@
       const size = 24 * nameScale(z), w = formsOf(n.text, { face: 'hand', gap: 0 })[0].w * size;
       at(n.at, 0, -size * 0.7 - w * 0.07, w, size * 0.3);
     }
+    if (M.paper && M.paper.of !== 'view') {
+      // (no name's cut off by the edge of the paper)
+      const v = view(), IN = 17 * M.paper.big, FAR = 1e6, [x0, y0, x1, y1] = [v.vx * k + IN, v.vy * k + IN, (v.vx + v.vw) * k - IN, (v.vy + v.vh) * k - IN];
+      for (const box of [[-FAR, -FAR, x0, FAR], [x1, -FAR, FAR, FAR], [-FAR, -FAR, FAR, y0], [-FAR, y1, FAR, FAR]]) blocks.push({ box });
+    }
     if (!M.ink || M.ink.of !== W) M.ink = { of: W, under: N.inkOf(W) };
     const placed = N.lay(items, {
-      k, blocks, must: sel, was: was && was.world === M.world ? was.at : null, under: city ? null : M.ink.under,
+      k, blocks, must: sel, was: was && was.world === M.world ? was.at : null, stay: M.paper && 100, under: city ? null : M.ink.under,
       peaks: !city && z < 4 ? A.peaks(W, z).map((b) => ({ box: b.map((n) => n * k) })) : [],
       halls: city ? plans.flatMap(([, P]) => P.halls.map((b) => ({ box: b.map((n) => n * k) }))) : []
     });
@@ -1992,7 +2025,7 @@
       x = pn.xy[0] + 28;
       if (x + PW > bw - 12) x = pn.xy[0] - PW - 28;
       y = pn.xy[1] - 40;
-    } else if (pn.type === 'grow' || pn.type === 'fix') {
+    } else if (/^(grow|fix|canon|picture)$/.test(pn.type)) {
       // beside the tools, at the top (clear of the note at the bottom, with its Undo)
       x = 84;
       y = 12;
@@ -2416,7 +2449,18 @@
       ] : [
         h('span', null, 'Base map: sketched here'),
         h('button', { type: 'button', class: 'btn btn-s', 'data-focus': 'scan-new', title: 'Put a picture of a map under this one, to draw over', onclick: pickScan }, 'Trace over a scan')
-      ]) : null);
+      ]) : null,
+      mapActs());
+  }
+
+  // What can be done with the whole map.
+  function mapActs() {
+    const mine = M.data.shapes.filter(onWorld), drafts = mine.filter((x) => !x.canon).length;
+    if (!mine.length) return null;
+    return h('div', { class: 'map-acts' },
+      h('button', { type: 'button', class: 'btn btn-s', 'data-focus': 'canon-many', title: 'Make everything on this map canon at once, or as much of it as you like', onclick: () => openCanon() }, 'Make canon…'),
+      h('button', { type: 'button', class: 'btn btn-s', 'data-focus': 'picture', title: 'Save this map, or a city, a town or a country on it, as a PNG or a PDF', onclick: openPicture }, 'Save a picture…'),
+      h('p', { class: 'small' }, drafts ? drafts.toLocaleString() + (drafts === 1 ? ' draft' : ' drafts') + ' on this map' : 'Everything on this map is canon'));
   }
 
   function pickScan() {
@@ -2585,6 +2629,9 @@
       REROLL.has(sh.kind) ? h('button', { type: 'button', class: 'btn', 'data-focus': 'reroll', onclick: () => (land && sh.sketch ? growLand(sh, true) : reroll(sh)) }, 'Another version') : null,
       land && sh.sketch ? h('button', { type: 'button', class: 'btn', 'data-focus': 'unsketch', onclick: () => ungrowLand(sh) }, claude ? 'Back to Claude’s sketch' : 'Back to my sketch') : null,
       h('button', { type: 'button', class: 'btn', 'data-focus': 'canon', onclick: () => save('shapes', sh.id, { canon: !sh.canon }).then(() => redraw('world', 'side')) }, sh.canon ? 'Make it a draft' : 'Make canon'),
+      M.W && HOLDS.test(sh.kind) && heldBy(sh).some((x) => x.id !== sh.id && !x.canon) ? h('button', {
+        type: 'button', class: 'btn', 'data-focus': 'canon-in', title: withAll(sh) + ', at once', onclick: () => openCanon(sh.id)
+      }, 'Make all in it canon…') : null,
       h('button', { type: 'button', class: 'btn btn-red', onclick: () => eraseItem('shapes', sh.id) }, 'Erase')));
     if (A.isTown(sh)) {
       out.push(h('button', {
@@ -2676,6 +2723,336 @@
     showToast('Inked another version of ' + describe('shapes', item) + '.', async () => {
       if (await save('shapes', sh.id, { ver: was })) redraw('world', 'sel', 'side');
     });
+  }
+
+  /* ---------- Making many of them canon ---------- */
+
+  // The sorts of thing on a map, to make canon a sort at a time.
+  const SORTS = [
+    ['land', 'Lands, mountains, water and forests', /^(land|mountains|lake|river|forest|marsh|terrain)$/],
+    ['rule', 'Countries, regions and borders', /^(country|region|border)$/],
+    ['place', 'Cities, towns and landmarks', /^(city|town|landmark)$/],
+    ['road', 'Roads', /^road$/],
+    ['street', 'What’s on the street maps', null],
+    ['pencil', 'What you left in pencil', /^pencil$/]
+  ];
+  const sortOf = (x) => (x.kind === 'pencil' ? 'pencil' : x.level === 'city' ? 'street' : (SORTS.find((s) => s[2] && s[2].test(x.kind)) || SORTS[0])[0]);
+  // The kinds that have other things in them.
+  const HOLDS = /^(land|country|region|city|town)$/;
+  const heldBy = (sh) => A.holds(M.W, sh, M.data.shapes.filter(onWorld));
+  const withAll = (sh) => nameOf(sh) + (sh.kind === 'town' ? ' and its street map' : ' and all that’s in it');
+
+  // "Make canon…": everything on the map on show, or everything in one place on it (id), all at
+  // once, but for the sorts of thing you leave out. It can make them drafts again too.
+  function openCanon(id) {
+    if (M.panel) closePanel();
+    const off = new Set(['pencil']), picked = M.sel && M.sel.list === 'shapes' ? M.sel.id : null, here = M.here ? M.here.id : null;
+    const places = [...new Set([id, here, picked])].filter((x) => x && shapeById(x) && HOLDS.test(shapeById(x).kind));
+    let of = id || here || '';
+    const el = h('section', { class: 'panel chooser canon-panel', 'aria-labelledby': 'cn-h' });
+    const draw = (focus) => {
+      const sh = of ? shapeById(of) : null, all = sh ? heldBy(sh) : M.data.shapes.filter(onWorld);
+      const sorts = SORTS.map(([k, label]) => ({ k, label, list: all.filter((x) => sortOf(x) === k) })).filter((s) => s.list.length);
+      const on = sorts.filter((s) => !off.has(s.k)).flatMap((s) => s.list), drafts = on.filter((x) => !x.canon), canon = on.filter((x) => x.canon);
+      const was = focus || (el.contains(document.activeElement) ? document.activeElement.getAttribute('data-focus') : null);
+      fill(el,
+        h('h2', { id: 'cn-h' }, 'Make it canon'),
+        h('p', { class: 'ch-note' }, 'Canon is settled: Claude can see it but can’t change or erase it, and growing a world leaves it as it is. You can still change it yourself.'),
+        places.length ? h('label', { class: 'pin-field' }, 'What', h('select', { class: 'field', 'data-focus': 'canon-of', onchange: (e) => { of = e.target.value; draw(); } },
+          [''].concat(places.filter(shapeById)).map((x) => h('option', { value: x, selected: x === of }, x ? withAll(shapeById(x)) : 'Everything on this map')))) : null,
+        h('div', { class: 'canon-sorts' }, sorts.map(({ k, label, list }) => {
+          const n = list.filter((x) => !x.canon).length;
+          return h('label', { class: 'layer' }, h('input', { type: 'checkbox', checked: !off.has(k), 'data-focus': 'canon-' + k, onchange: (e) => { if (e.target.checked) off.delete(k); else off.add(k); draw(); } }),
+            h('span', null, label), h('span', { class: 'canon-n' }, n ? n.toLocaleString() : 'canon'));
+        })),
+        h('div', { class: 'ch-more' },
+          h('button', { type: 'button', class: 'btn btn-p', 'data-focus': 'canon-go', disabled: !drafts.length, onclick: () => makeCanon(drafts, true) },
+            drafts.length > 1 ? 'Make ' + drafts.length.toLocaleString() + ' canon' : drafts.length ? 'Make it canon' : canon.length ? 'All canon' : 'Nothing ticked'),
+          h('button', { type: 'button', class: 'btn', onclick: () => { closePanel(); M.el.svg.focus({ preventScroll: true }); } }, 'Close')),
+        canon.length ? h('div', { class: 'canon-back' },
+          h('p', { class: 'small' }, (canon.length === 1 ? 'One of these is' : canon.length.toLocaleString() + ' of these are') + ' canon already.'),
+          h('button', { type: 'button', class: 'btn', 'data-focus': 'canon-undo', onclick: () => makeCanon(canon, false) }, canon.length === 1 ? 'Make it a draft again' : 'Make them drafts again')) : null);
+      const again = was && el.querySelector('[data-focus="' + was + '"]:not(:disabled)');
+      if (again) again.focus({ preventScroll: true });
+    };
+    draw();
+    panelKeys(el);
+    M.panel = { type: 'canon', el, fresh: () => draw() };
+    M.el.box.append(el);
+    drawPanels();
+    const first = el.querySelector('[data-focus="canon-go"]:not(:disabled)') || el.querySelector('button');
+    first.focus({ preventScroll: true });
+  }
+
+  // Makes these shapes canon, or drafts again, with a note that puts them back.
+  async function makeCanon(list, canon) {
+    const told = list.length === 1 ? Said(list[0]) + (canon ? ' is canon now.' : ' is a draft again.')
+      : 'Made ' + list.length.toLocaleString() + (canon ? ' things canon.' : ' things drafts again.');
+    const send = async (ids, to) => {
+      const r = await App.api('POST', '/api/map/canon', { ids, canon: to });
+      if (!M) return null;
+      const by = new Map(r.items.map((x) => [x.id, x]));
+      for (const x of M.data.shapes) if (by.has(x.id)) Object.assign(x, by.get(x.id));
+      redraw('world', 'side');
+      return r.items.map((x) => x.id);
+    };
+    try {
+      const done = await send(list.map((x) => x.id), canon);
+      if (!done) return;
+      closePanel();
+      M.el.svg.focus({ preventScroll: true });
+      showToast(told, () => send(done, !canon).catch((e) => App.toast(e.message)));
+    } catch (e) {
+      App.toast(e.message);
+    }
+  }
+
+  /* ---------- The map on paper: a picture of it, to print or to show someone ---------- */
+
+  const SCREEN = 1155; // about how wide the map is on a screen, in pixels (what's drawn at each zoom, and how big, was made for that)
+  // What a picture of the map can be of, besides all of it: [{ id, name, kind, bb }], by name.
+  const placesOn = (W) => W.towns.concat([W.lands, W.countries, W.regions].flatMap((list) => list.filter((g) => hasOwnName(g.sh))))
+    .map((g) => ({ id: g.sh.id, name: g.sh.name, kind: g.sh.kind, bb: g.bb })).sort((a, b) => a.name.localeCompare(b.name));
+
+  // The sheet for a picture of one of those places (its id), of what's on the screen ('view'), or of
+  // the whole map (''): { bb (the box round that place), box (the part of the map it shows), sizes
+  // (what it could be, the smallest first: [{ w, h (in the page's pixels), z (the zoom it's drawn as
+  // if at), fine (how many of the picture's own pixels there are to each of the page's) }]) }.
+  function sheetOf(of) {
+    if (of === 'view') {
+      const v = view(), { w, h: high } = M.box;
+      return { bb: null, box: [v.vx, v.vy, v.vx + v.vw, v.vy + v.vh], sizes: [{ w, h: high, z: M.cam.z, fine: Paper.fineFor(w, high) }] };
+    }
+    const B = isGlobe(M.world) ? S.GLOBE : A.BOUNDS, place = placesOn(M.W).find((x) => x.id === of), town = place && A.isTown(place);
+    const all = place ? [] : M.vis.filter((sh) => sh.level !== 'city').flatMap((sh) => sh.pts).concat(M.data.pins.concat(M.data.notes).filter(onWorld).map((x) => x.at));
+    const bb = place ? place.bb : all.length ? L.bbox(all) : [0, 0, 1000, 620];
+    // (a town is drawn close up enough for all the words on its street map, and anything else from
+    // far enough away that none of the streets show)
+    const [room, least, most] = town ? [2.5 + Math.max(bb[2] - bb[0], bb[3] - bb[1]) * 0.14, 12, 60] : [30, 0.9, 3.3];
+    const box = Paper.around(bb, room, [B.x0, B.y0, B.x1, B.y1], [900 / most, 640 / most]);
+    return { bb, box, sizes: Paper.sheets(box, least, most).map(({ k, w, h: high, fine }) => ({ w, h: high, z: k * 1000 / SCREEN, fine })) };
+  }
+  // The names that found no room on the sheet, the most important first: of what's in bb, the place
+  // it's a picture of (what's round it is cut off by the edges, and so are some of its names).
+  function noRoom(bb) {
+    const { items, at } = M.names, name = (id) => (M.vis.find((sh) => sh.id === id) || {}).name;
+    return Array.from(items.values()).filter((x) => x.spots.length && !at.has(x.id) && x.spots.every((sp) => L.inBB(sp.at, bb, 0))).sort((a, b) => b.rank - a.rank).map((x) => name(x.id) || x.forms[0].text);
+  }
+
+  // Draws a sheet (sheetOf) of the map, on light paper or dark, with a title at the top if there is
+  // one. It's laid out as the map on the screen is, by the same code, on a second map with the same
+  // shapes on it, which is gone again before the screen's next drawn. pics are the pictures
+  // it needs that aren't the map's own (faces, the scan), by address. Answers { canvas, wide, high
+  // (the sheet's size in the page's pixels), waiting (the names it had no room for) }.
+  function onPaper(of, title, dark, pics) {
+    const was = M, { bb, box, sizes } = sheetOf(of);
+    M = Object.assign({}, was, {
+      paper: { of, title, fine: 1, big: 1, wide: box[2] - box[0], pics: new Map() }, cam: { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, z: 1 },
+      layers: was.W.towns.some((tw) => tw.id === of) ? Object.assign({}, was.layers, { cities: true }) : was.layers,
+      tool: 'move', sel: null, selLines: null, panel: null, pending: null, fix: null, ptr: null, playing: 0,
+      names: of === 'view' && was.names ? Object.assign({}, was.names, { key: '' }) : null, // (what's on the screen has its names where they are there)
+      el: {}, W: null, win: null, gl: null, net: null, painted: null, nations: [], peakEls: [], planKey: '', slopeKey: '', colors: null, colorKey: '',
+      routes: new Map(), worldCache: new Map(), nameEls: new Map(), noteEls: new Map(), townEls: new Map(), markEls: new Map(), need: new Set()
+    });
+    let sheet = null;
+    try {
+      build();
+      const el = M.el;
+      el.box.replaceChildren(el.svg, el.words, el.townLayer, el.probe, el.box.querySelector('.map-plate'), el.box.querySelector('.compass'));
+      sheet = h('div', { class: 'atlas map-paper', 'aria-hidden': 'true', style: 'color-scheme:' + (dark ? 'dark' : 'light') }, el.box, title ? el.title = h('div', { class: 'sheet-title' }, title) : null);
+      was.el.box.closest('.atlas').after(sheet);
+      drawWorld();
+      drawJourneys();
+      for (const x of M.nations) x.el.classList.toggle('is-picked', x.g.sh.id === of);
+      // As small as it can be with room for nearly every name.
+      for (const { w, h: high, z, fine } of sizes) {
+        M.box = { w, h: high };
+        M.cam.z = z;
+        M.paper.fine = fine;
+        if (of !== 'view') M.paper.big = L.clamp(Math.sqrt(w * high) / 1300, 1, 2.4); // (how much bigger its frame, compass and title are than the screen's)
+        if (sizes.length === 1) break;
+        const v = view(), k = w / v.vw, t = planT(z);
+        layNames(z, k, t, plansIn(v, t), '', pinsOut(k));
+        if (noRoom(bb).length <= M.names.at.size * 0.05) break;
+      }
+      sheet.style.width = M.box.w + 'px';
+      sheet.style.height = M.box.h + 'px';
+      drawPlate();
+      M.paper.pics.set(el.scan, pics.get(el.scan.getAttribute('href')));
+      return Object.assign(paintSheet(pics), { waiting: bb ? noRoom(bb) : [] });
+    } finally {
+      if (sheet) sheet.remove();
+      M = was;
+    }
+  }
+
+  // Paints the sheet that's laid out (paper.js), a layer at a time, as they lie on the screen.
+  function paintSheet(pics) {
+    const { el, paper, box: { w, h: high } } = M, { title, fine, big } = paper, C = colors(), v = view(), k = w / v.vw;
+    const size = 42 * big, side = title ? Math.round(26 * big) : 0, top = title ? Math.round(80 * big) : 0, wide = w + side * 2, all = high + top + side;
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'), color = (c) => { el.probe.style.color = c; return getComputedStyle(el.probe).color; };
+    canvas.width = Math.round(wide * fine);
+    canvas.height = Math.round(all * fine);
+    ctx.scale(canvas.width / wide, canvas.height / all);
+    if (title) {
+      ctx.fillStyle = color('var(--page)');
+      ctx.fillRect(0, 0, wide, all);
+      el.title.style.fontSize = size + 'px';
+      el.title.style.fontSize = size * Math.min(1, w / el.title.offsetWidth) + 'px';
+      Paper.words(ctx, el.title, wide / 2, top / 2);
+    }
+    const base = el.box.getBoundingClientRect(), where = (x) => { const r = x.getBoundingClientRect(); return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, mid: [r.left - base.left + r.width / 2, r.top - base.top + r.height / 2] }; };
+    const spot = (q) => [(q[0] - v.vx) * k, (q[1] - v.vy) * k], num = parseFloat;
+    const picture = (svg) => { const at = where(svg); ctx.save(); ctx.translate(at.x, at.y); Paper.paint(ctx, svg); ctx.restore(); };
+    const name = (d, { spot: sp }) => { const [x, y] = spot(sp.at); Paper.words(ctx, d, x + sp.dx, y + sp.dy, { turn: sp.rot }); };
+
+    ctx.save();
+    ctx.translate(side, top);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, w, high);
+    ctx.clip();
+    ctx.fillStyle = C.sea;
+    ctx.fillRect(0, 0, w, high);
+    Paper.paint(ctx, el.svg, paper.pics);
+    // The grain of the paper, without its specks: they'd make the file many times as big.
+    const [r, g, b, a] = C.dark ? GRAIN.dark : GRAIN.light;
+    ctx.fillStyle = 'rgba(' + [r, g, b].map((c) => Math.round(255 * (1.055 * Math.pow(c, 1 / 2.4) - 0.055))) + ',' + a / 2 + ')';
+    ctx.fillRect(0, 0, w, high);
+
+    // The names, your notes, and the pins: faces with their names (there's no pointing at one here).
+    for (const [id, d] of M.nameEls) if (!d.hidden) name(d, M.names.at.get(id));
+    for (const n of M.data.notes) {
+      const d = M.noteEls.get(n.id), at = spot(n.at);
+      if (d && !d.hidden) Paper.words(ctx, d, at[0], at[1] - num(getComputedStyle(d).fontSize) * 0.2, { turn: -4, from: 'left' });
+    }
+    const pins = el.words.querySelectorAll(':scope > .mpin');
+    pinsOut(k).forEach((x, i) => {
+      const d = pins[i], id = 'pin:' + x.pin.id, nm = M.names.at.get(id), label = d.lastChild;
+      if (d.hidden) return;
+      picture(d.firstChild);
+      if (x.type === 'person') {
+        const head = d.querySelector('.pawn'), at = where(head).mid, face = pics.get(portraitOf(x.page));
+        if (!face) { head.classList.add('no-face'); fill(head, h('span', null, initialOf(x.page.title))); }
+        Paper.disc(ctx, head, at[0], at[1], { pic: face });
+        if (!face) Paper.words(ctx, head.firstChild, at[0], at[1]);
+        if (nm) letter(label, M.names.items.get(id), nm.spot, 'lb nm');
+      }
+      if (nm) name(label, nm);
+    });
+
+    // The towns' dots and the landmarks' pictures.
+    for (const btn of M.townEls.values()) {
+      const dot = btn.firstChild, at = where(dot).mid;
+      ctx.globalAlpha = num(btn.style.opacity);
+      Paper.disc(ctx, dot, at[0], at[1]);
+      Paper.disc(ctx, dot, at[0], at[1], { part: '::after' });
+      ctx.globalAlpha = 1;
+    }
+    for (const btn of M.markEls.values()) picture(btn.firstChild);
+
+    // The compass and the scale go in the emptiest corner, or somewhere emptier up the sides (of
+    // what's on the screen, where they are there), and the frame's drawn round it all.
+    const plate = el.box.querySelector('.map-plate'), ps = getComputedStyle(plate), inset = where(plate).x + 0.5;
+    ctx.strokeStyle = ps.borderTopColor;
+    ctx.lineWidth = big;
+    for (const i of [inset * big, (inset - num(ps.outlineOffset) - 1) * big]) ctx.strokeRect(i, i, w - i * 2, high - i * 2);
+    const compass = el.box.querySelector('.compass'), cp = where(compass), low = high - cp.y - cp.h, right = w - (cp.x + cp.w) * big, down = high - (low + cp.h) * big;
+    const spots = paper.of === 'view' ? [[cp.x, cp.y]] : [0, 1, 0.15, 0.3, 0.45, 0.6, 0.75, 0.87].flatMap((f) => [[cp.x * big, L.lerp(down, low * big, f)], [right, L.lerp(down, low * big, f)]]), busy = spots.map(([x, y], i) => {
+      if (spots.length === 1) return 0;
+      // (how much there is there: how unlike the points beside them the points of the picture are)
+      const small = document.createElement('canvas'), pen = small.getContext('2d', { willReadFrequently: true }), wd = small.width = 150, ht = small.height = 50, m = ctx.getTransform();
+      pen.drawImage(canvas, m.e + (x - 8) * m.a, m.f + (y - 8) * m.d, (cp.w * big + 16) * m.a, (cp.h * big + 16) * m.d, 0, 0, wd, ht);
+      const d = pen.getImageData(0, 0, wd, ht).data;
+      let sum = i < 4 ? i * 300 : 12000 + i * 300; // (of two alike, the first, and a corner sooner than a side)
+      for (let j = 0; j < d.length - wd * 4; j += 4) for (let c = j; c < j + 3; c++) sum += Math.abs(d[c] - d[c + 4]) + Math.abs(d[c] - d[c + wd * 4]);
+      return sum;
+    }), at = spots[busy.indexOf(Math.min(...busy))];
+    ctx.translate(at[0], at[1]);
+    ctx.scale(big, big);
+    ctx.translate(-cp.x, -cp.y);
+    picture(compass.querySelector('svg'));
+    picture(el.scaleBar);
+    const said = where(el.scale);
+    Paper.words(ctx, el.scale, said.x, said.mid[1], { from: 'left' });
+    ctx.restore();
+    if (title) { ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5 * big; ctx.strokeRect(-0.75 * big, -0.75 * big, w + 1.5 * big, high + 1.5 * big); }
+    ctx.restore();
+    return { canvas, wide, high: all };
+  }
+
+  // Makes the picture, and gives it to the browser to save as a file. Answers { file (its name),
+  // waiting (the names it had no room for) }.
+  async function savePicture(of, title, dark, type) {
+    const here = M, pics = new Map(), called = (title || placeName(of)) + (M.year != null && M.span && M.year !== M.span[1] ? ', year ' + M.year : ''), file = Paper.fileName(called) + '.' + type;
+    await Promise.all([M.el.scan.getAttribute('href'), ...pinsNow().filter((x) => x.type === 'person').map((x) => portraitOf(x.page))].filter(Boolean).map(async (src) => {
+      const img = new Image();
+      img.src = src;
+      try { await img.decode(); pics.set(src, img); } catch { /* it's drawn without it */ }
+    }).concat([...Object.values(FACES), ['600', '--sans']].map(([weight, family]) => document.fonts.load(weight + ' 20px ' + familyOf(family)).catch(() => {}))));
+    if (M !== here) return null;
+    const { canvas, wide, high, waiting } = onPaper(of, title, dark, pics), { width: w, height: ht } = canvas;
+    const picture = await new Promise((done, no) => canvas.toBlob((b) => (b ? done(b) : no(new Error('That picture is too big for this browser to make.'))), type === 'pdf' ? 'image/jpeg' : 'image/png', 0.94));
+    canvas.width = canvas.height = 0; // (it takes a lot of memory, which is free again at once)
+    const url = URL.createObjectURL(type === 'pdf' ? new Blob([Paper.pdf(new Uint8Array(await picture.arrayBuffer()), { w, h: ht, wide, high, title: called })], { type: 'application/pdf' }) : picture);
+    h('a', { href: url, download: file }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return { file, waiting };
+  }
+  // What a picture's of: the place, or else the world.
+  const placeName = (of) => {
+    const place = placesOn(M.W).find((x) => x.id === of);
+    return place ? place.name : of === 'view' && M.here ? M.here.sh.name : worldName(M.worlds.get(M.world));
+  };
+
+  // "Save a picture…": all of the map, what's on the screen, or one place on it, as a file.
+  function openPicture() {
+    if (M.panel) closePanel();
+    const picked = M.sel && M.sel.list === 'shapes' ? M.sel.id : null, first = [M.here && M.here.id, picked].find((id) => id && placesOn(M.W).some((x) => x.id === id));
+    let busy = false;
+    const what = h('select', { class: 'field', 'data-focus': 'pic-of', onchange: () => { title.value = titleOf(what.value); } }), titleOf = (of) => (of === 'view' ? '' : placeName(of));
+    const title = h('input', { class: 'field', type: 'text', maxlength: '80', autocomplete: 'off', spellcheck: 'false', placeholder: 'No title, just the map' });
+    const paper = h('select', { class: 'field' }, h('option', { value: 'light' }, 'Light'), h('option', { value: 'dark' }, 'Dark'));
+    const told = h('p', { class: 'small pic-told', role: 'status' });
+    const list = (of) => {
+      const places = placesOn(M.W), group = (label, towns) => { const some = places.filter((x) => A.isTown(x) === towns); return some.length ? h('optgroup', { label }, some.map((x) => h('option', { value: x.id }, towns ? x.name : x.name + ' (' + K[x.kind].name.toLowerCase() + ')'))) : null; };
+      fill(what, h('option', { value: '' }, 'The whole map'), h('option', { value: 'view' }, 'What’s on the screen now'), group('Cities and towns', true), group('Lands, countries and regions', false));
+      what.value = of === 'view' || places.some((x) => x.id === of) ? of : '';
+    };
+    const save = async (type) => {
+      if (busy) return;
+      busy = true;
+      told.textContent = 'Drawing it…';
+      for (const b of go) b.disabled = true;
+      await new Promise((then) => requestAnimationFrame(() => setTimeout(then))); // (so that it says so first: the page stands still while it's drawn)
+      let said = '';
+      try {
+        const saved = M && await savePicture(what.value, title.value.trim(), paper.value === 'dark', type), left = saved ? saved.waiting : [];
+        if (saved) said = 'Saved ' + saved.file + '. It’s with your downloads.' + (left.length ? ' There was no room on it for ' + (left.length > 3 ? left.length + ' of the names, ' + left.slice(0, 2).join(' and ') + ' among them' : left.slice(0, -1).join(', ') + (left.length > 1 ? ' and ' : '') + left[left.length - 1]) + '. A picture of only part of the map has more.' : '');
+      } catch (e) {
+        App.toast(e.message);
+      }
+      busy = false;
+      told.textContent = said;
+      for (const b of go) b.disabled = false;
+    };
+    const go = [h('button', { type: 'button', class: 'btn btn-p', 'data-focus': 'pic-png', onclick: () => save('png') }, 'Save as PNG'), h('button', { type: 'button', class: 'btn btn-p', 'data-focus': 'pic-pdf', onclick: () => save('pdf') }, 'Save as PDF')];
+    list(first || '');
+    title.value = titleOf(what.value);
+    paper.value = colors().dark ? 'dark' : 'light';
+    const el = h('section', { class: 'panel chooser picture-panel', 'aria-labelledby': 'pc-h' },
+      h('h2', { id: 'pc-h' }, 'Save a picture'),
+      h('p', { class: 'ch-note' }, 'The map as a file, to print or to show someone. It has the layers you’ve ticked' + (M.year != null ? ', in the year on the strip below' : '') + '.'),
+      h('label', { class: 'pin-field' }, 'Of', what),
+      h('label', { class: 'pin-field' }, 'Title', title),
+      h('label', { class: 'pin-field' }, 'Paper', paper),
+      told,
+      h('div', { class: 'ch-more' }, go, h('button', { type: 'button', class: 'btn', onclick: () => { closePanel(); M.el.svg.focus({ preventScroll: true }); } }, 'Close')));
+    panelKeys(el);
+    M.panel = { type: 'picture', el, fresh: () => { const of = what.value; list(of); if (what.value !== of) title.value = titleOf(what.value); } }; // (the place may have been erased)
+    M.el.box.append(el);
+    drawPanels();
+    what.focus({ preventScroll: true });
   }
 
   /* ---------- Land the map grows (terrain.js) ---------- */

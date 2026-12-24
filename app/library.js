@@ -2580,6 +2580,25 @@ function createLibrary(root) {
     });
   }
 
+  // Makes many shapes canon in one go, or drafts again: { ids, canon }. One that is already, or
+  // isn't on the map any more, is left alone. Answers with those that changed: { items: [{ id,
+  // canon, changed }] }.
+  function canonMapShapes(body) {
+    check(body && typeof body === 'object', 'Send what to make canon as an object.');
+    const { ids, canon } = body;
+    check(Array.isArray(ids) && ids.length <= MAP_LIMITS.shapes && ids.every(isId), 'Send the shapes as a list of their ids.');
+    check(typeof canon === 'boolean', 'Canon is true or false.');
+    const want = new Set(ids);
+    return changeMap(async (data) => {
+      const items = data.shapes.filter((x) => want.has(x.id) && x.canon !== canon), at = now();
+      for (const x of items) {
+        Object.assign(x, { canon, changed: at });
+        if (x[KEPT]) delete x[KEPT].canon;
+      }
+      return { items: items.map((x) => ({ id: x.id, canon, changed: at })) };
+    });
+  }
+
   // The scan being traced over: { file, size, mtimeMs, type }.
   async function mapScan() {
     const { scan } = await readMap();
@@ -2672,7 +2691,7 @@ function createLibrary(root) {
     addThread, updateThread, deleteThread, markThread,
     wiki, getPage, createPage, updatePage, trashPage, addPicture, picture, pageHistory, pageVersion, restorePage,
     mentions, unpagedNames, setNotNames, ideaToWiki, search, searchStart,
-    map, addMapItem, updateMapItem, deleteMapItem, restoreMapItems, swapMapShapes, mapScan, setMapScan, updateMapScan, removeMapScan
+    map, addMapItem, updateMapItem, deleteMapItem, restoreMapItems, swapMapShapes, canonMapShapes, mapScan, setMapScan, updateMapScan, removeMapScan
   };
 }
 

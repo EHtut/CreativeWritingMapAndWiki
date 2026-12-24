@@ -885,6 +885,21 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .grow-over .btn, .grow-poles .btn { min-height: 40px; font-size: 13px; }
 .grow-poles .btn { margin-top: 8px; }
 .grow-warn { color: var(--red); }
+/* A picture of the map to save: its panel, and the map laid out for it (which is never on the screen). */
+.picture-panel { width: 336px; }
+.picture-panel .ch-more .btn { flex: 1 1 auto; }
+.pic-told { margin: 10px 0 0; overflow-wrap: anywhere; }
+.pic-told:empty { display: none; }
+.map-paper { position: fixed; left: -40000px; top: 0; pointer-events: none; }
+.map-paper .mapbox { width: 100%; height: 100%; min-height: 0; border-radius: 0; }
+.sheet-title { position: absolute; left: 0; top: 0; color: var(--map-ink); font: 400 40px/1 var(--serif); letter-spacing: .05em; white-space: nowrap; }
+/* Making many things canon: the sorts of thing there are, each with how many are drafts. */
+.canon-panel { width: 348px; }
+.canon-sorts { margin-top: 10px; }
+.canon-sorts .layer { min-height: 34px; font-size: 14px; line-height: 1.25; }
+.canon-n { margin-left: auto; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.canon-back { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 10px; }
+.canon-back .btn { min-height: 36px; font-size: 13px; }
 .pin-field { display: block; margin-top: 10px; font-size: 13px; color: var(--ink-2); }
 .pin-field .field { margin-top: 4px; color: var(--ink); }
 .pin-list { display: flex; flex-direction: column; gap: 1px; max-height: 232px; margin-top: 6px; overflow: auto; }
@@ -908,6 +923,9 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .layer input { width: 18px; height: 18px; margin: 0; }
 .scan-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 14px; color: var(--ink-2); }
 .scan-op { flex: 1 1 100%; }
+/* What can be done with the whole map. */
+.map-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.map-acts p { flex: 1 1 100%; margin: 0; }
 .scan-op input { display: block; width: 100%; margin: 6px 0 4px; }
 .selcard { padding: 16px 18px; border: 1px solid var(--rule); border-radius: 4px; background: var(--page-2); }
 .sel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

@@ -171,6 +171,7 @@ function createApp(lib, getPort, changes, state) {
     ['DELETE', /^\/api\/map\/(shapes|pins|notes|worlds|constellations)\/([a-z0-9]+)$/, async (req, m) => lib.deleteMapItem(m[1], m[2])],
     ['POST', /^\/api\/map\/restore$/, async (req) => lib.restoreMapItems(await readJsonBody(req, 32 * MB))],
     ['POST', /^\/api\/map\/swap$/, async (req) => lib.swapMapShapes(await readJsonBody(req, 32 * MB))],
+    ['POST', /^\/api\/map\/canon$/, async (req) => lib.canonMapShapes(await readJsonBody(req, 4 * MB))],
     ['GET', /^\/api\/map\/scan$/, async (req) => {
       const s = await lib.mapScan();
       const etag = '"' + s.size + '-' + Math.round(s.mtimeMs) + '"';

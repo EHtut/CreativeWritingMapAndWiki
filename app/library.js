@@ -25,6 +25,8 @@
     history/map/                    earlier copies of map.json (at most one a minute, the newest
                                     100) and the last 5 scans that were replaced or removed
     trash/<date and time> <folder>/ books and wiki pages that were removed
+    backups.json                    where the backups go, and what's known of them (see backup.js)
+    .bringing-back/                 what one that's being brought back needs meanwhile (likewise)
 
   Word and scene counts are worked out from the chapter files whenever they are asked for, so
   they never go out of date. Folder and file names follow the titles, and are renamed when a
@@ -2637,8 +2639,34 @@ function createLibrary(root) {
     for (const n of names.slice(0, Math.max(0, names.length - KEEP_MAP_SCANS))) await fsp.rm(path.join(mapHistory, n), { force: true });
   }
 
+  /* ---------- For the backups ---------- */
+
+  // How much there is of everything. unread names what can't be read, and chapters whose file
+  // isn't there.
+  async function counts() {
+    const { books, problems } = await scan(), wiki = await scanWiki();
+    const unread = [...problems.map((p) => 'books/' + p.folder), ...wiki.problems.map((p) => 'wiki/' + p.file.replace(/\\/g, '/'))];
+    for (const { dir, folder, book } of books) {
+      const there = new Set(await fsp.readdir(path.join(dir, 'chapters')).catch(() => []));
+      for (const ch of book.chapters) if (!there.has(ch.file)) unread.push('books/' + folder + '/chapters/' + ch.file);
+    }
+    const [map, plan] = await Promise.all([[readMap, 'map/map.json'], [readPlanning, 'planning.json']].map(([read, file]) => read().catch(() => { unread.push(file); return null; })));
+    return {
+      books: books.length, chapters: books.reduce((n, e) => n + e.book.chapters.length, 0), pages: wiki.pages.length,
+      shapes: map ? map.shapes.length : 0, plans: plan ? plan.ideas.length + plan.scenes.length + plan.threads.length : 0, unread
+    };
+  }
+
+  // Forgets what it has read, once the files are others.
+  function forget() {
+    for (const cache of [statsCache, pageCache, textCache]) cache.clear();
+    namesCache = sound = null;
+    looked = '';
+    lastMapCopy = 0;
+  }
+
   return {
-    root, ensure, info, setSeries, listBooks, getBook, readChapter, importBooks, createBook, updateBook, updateChapter,
+    root, turn: serial, counts, forget, ensure, info, setSeries, listBooks, getBook, readChapter, importBooks, createBook, updateBook, updateChapter,
     cover, setCover, removeCover, trashBook, names,
     planning, addIdea, updateIdea, deleteIdea, addScene, updateScene, moveScene, deleteScene,
     addThread, updateThread, deleteThread, markThread,
@@ -2648,4 +2676,4 @@ function createLibrary(root) {
   };
 }
 
-module.exports = { createLibrary, LibraryError, MAP_VERSION, STATUSES, KINDS, safeName, chapterFileName, bookFolderName, sniffPicture };
+module.exports = { createLibrary, LibraryError, MAP_VERSION, STATUSES, KINDS, safeName, chapterFileName, bookFolderName, sniffPicture, writeAtomic };

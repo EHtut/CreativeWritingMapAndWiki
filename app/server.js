@@ -20,6 +20,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { exec, execFile } = require('node:child_process');
 const { createLibrary, LibraryError, MAP_VERSION } = require('./library.js');
+const { createBackups } = require('./backup.js');
 const { watch } = require('./fresh.js');
 
 const APP_ID = 'writing-planning-tool';
@@ -114,6 +115,8 @@ async function serveStatic(res, urlPath) {
 // looked, to show what changed elsewhere as it happens. state() says how the app's files are:
 // { fresh (whether what's running is what's in them), trouble (why it isn't, if they can't be run) }.
 function createApp(lib, getPort, changes, state) {
+  const backups = createBackups(lib);
+
   function noteChange(req) {
     const by = req.headers['x-wpt-by'] === 'claude' ? 'claude' : 'app';
     let note = '';
@@ -203,6 +206,17 @@ function createApp(lib, getPort, changes, state) {
       const etag = '"' + p.size + '-' + Math.round(p.mtimeMs) + '"';
       if (req.headers['if-none-match'] === etag) return { notModified: true, etag };
       return { raw: await fsp.readFile(p.file), type: p.type, etag };
+    }],
+    ['GET', /^\/api\/backups$/, async () => backups.overview()],
+    ['POST', /^\/api\/backups$/, async () => backups.make()],
+    ['GET', /^\/api\/backups\/status$/, async () => backups.status()],
+    ['GET', /^\/api\/backups\/places$/, async () => backups.places()],
+    ['PUT', /^\/api\/backups\/folder$/, async (req) => backups.choose((await readJsonBody(req, MB)).folder)],
+    ['POST', /^\/api\/backups\/open$/, async () => backups.open()],
+    ['POST', /^\/api\/backups\/bring-back$/, async (req) => {
+      const done = await backups.bringBack((await readJsonBody(req, MB)).file);
+      noteChange(req); // (the map is another one too)
+      return done;
     }]
   ];
 
@@ -230,6 +244,8 @@ function createApp(lib, getPort, changes, state) {
         for (const [method, re, fn] of routes) {
           const m = re.exec(url.pathname);
           if (!m || method !== req.method) continue;
+          if (!/^\/api\/(ping|backups\/status)$/.test(url.pathname)) await backups.calm();
+          backups.look();
           const out = await fn(req, m, url);
           if (write && url.pathname.startsWith('/api/map/')) noteChange(req);
           const tag = out && out.etag ? { ETag: out.etag } : {};

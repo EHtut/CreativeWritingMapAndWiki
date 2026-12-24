@@ -74,7 +74,7 @@ button { cursor: pointer; }
 
 /* ---------- The page ---------- */
 
-.restart { margin: 0 6px 12px; padding: 10px 14px; border: 1px solid var(--gold); border-radius: 6px; color: var(--cloth-ink); font: 500 14px/1.45 var(--sans); }
+.restart { position: relative; z-index: 4; margin: 0 6px 12px; padding: 10px 14px; border: 1px solid var(--gold); border-radius: 6px; background: var(--cloth); color: var(--cloth-ink); font: 500 14px/1.45 var(--sans); }
 .page { position: relative; background: var(--page); border-radius: 4px; flex: 1 0 auto; }
 main { max-width: 1240px; margin: 0 auto; padding: 26px 30px 48px; }
 main:focus { outline: none; }
@@ -1044,6 +1044,38 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .swatch-pick .sw { width: 26px; height: 26px; border-radius: 4px; }
 .swatch-pick input:checked + .sw { box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--ink); }
 .swatch-pick input:focus-visible + .sw { outline: 2px solid var(--gilt); outline-offset: 5px; }
+
+/* ---------- Backups ---------- */
+
+.under { display: flex; justify-content: flex-end; min-height: 28px; padding: 8px 6px 0; font: 400 13px/1.4 var(--sans); }
+.under a { color: var(--cloth-ink-2); }
+.under a:hover { color: var(--cloth-ink); }
+.under :focus-visible, .restart :focus-visible { outline-color: var(--gold); }
+.restart a { color: var(--gold); text-decoration: underline; }
+.bwide { max-width: 720px; }
+.bstate { max-width: 860px; margin-top: 24px; padding: 18px 20px; border: 1px solid var(--rule-2); border-radius: 8px; background: var(--page-2); }
+.bstate .head { align-items: center; }
+.bstate .sub { margin-top: 4px; }
+.bstate .note { margin-top: 14px; }
+.bbar { margin-top: 14px; }
+.bbar span { min-width: 0; transition: width .3s linear; }
+.bpath { margin-top: 6px; overflow-wrap: anywhere; }
+.bpath + .note { margin-top: 10px; }
+.bplaces { max-width: 860px; margin-top: 12px; }
+.bplaces:focus { outline: none; }
+.bplaces > .note { margin-top: 12px; }
+.bmove { margin-top: 18px; }
+.bplace { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--rule); }
+.bplace-name { font-weight: 500; }
+.bplace-name .small { font-weight: 400; }
+.bplace .bpath { margin-top: 2px; }
+.bamber { color: var(--amber); }
+ol.blist { margin-top: 14px; }
+.bask { margin: 0 0 14px; }
+.bcount { width: auto; margin: 10px 0; color: var(--ink); font-size: 14px; }
+.bcount th, .bcount td, .bcount thead th { padding: 4px 24px 4px 0; border: 0; }
+.bcount tbody tr:not(.is-same) td { font-weight: 600; }
+.bask-err { margin-top: 10px; font-weight: 600; }
 
 /* ---------- Messages ---------- */
 

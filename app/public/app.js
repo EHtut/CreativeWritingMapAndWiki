@@ -21,6 +21,8 @@
     #/search?q=<search>      searching everything: the wiki, the chapters and planning, with the
                              retcon check beside it (&show=wiki, chapters or planning shows one
                              part; &retcons=1 includes retconned facts)
+    #/backups                making a backup now, where they go, and bringing one back (backups.js,
+                             which also has the line about them under every page)
   A page opened from a search has ?find=<search> on the end of its address (and &p= for a
   chapter's paragraph, &item= for a planning item), and the search's words are marked on it.
 
@@ -28,8 +30,8 @@
   Finding chapters and scenes is done by Parser (parser.js), the ledger is worked out by Plan
   (plan.js), the wiki's formatting, links and timelines by Wiki (wiki.js), and what a search
   finds by Search (search.js); the server and its tests use all four too. The map is inked by
-  Atlas (atlas.js), which the server uses as well, and its page is map-page.js, which reaches
-  this file's helpers through window.App (set up near the end).
+  Atlas (atlas.js), which the server uses as well, and its page is map-page.js. That one and
+  backups.js reach this file's helpers through window.App (set up near the end).
 */
 'use strict';
 (function () {
@@ -3841,7 +3843,7 @@
     const where = cut < 0 ? hash : hash.slice(0, cut);
     const params = new URLSearchParams(cut < 0 ? '' : hash.slice(cut + 1));
     const section = where.startsWith('#/search') ? 'search' : where.startsWith('#/import') ? 'import' : where.startsWith('#/plan') ? 'planning' :
-      where.startsWith('#/wiki') ? 'wiki' : where.startsWith('#/map') ? 'map' : 'books';
+      where.startsWith('#/wiki') ? 'wiki' : where.startsWith('#/map') ? 'map' : where === '#/backups' ? '' : 'books';
     document.querySelectorAll('.tabs .tab').forEach((a) => {
       if (a.dataset.tab !== section) a.removeAttribute('aria-current');
       else a.setAttribute('aria-current', where === '#/' || where === '#/import' || where === '#/wiki' || section === 'planning' || section === 'map' ? 'page' : 'true');
@@ -3856,6 +3858,7 @@
       if (window.MapPage) return window.MapPage.show(params);
       return failed(++renderId, new Error('The map’s script didn’t load (app/public/map-page.js). Reload the page to try again.'));
     }
+    if (where === '#/backups' && window.BackupsPage) return window.BackupsPage.show();
     if ((m = /^#\/plan(?:\/([a-z0-9]+))?$/.exec(where))) return showPlanning(m[1] || null, params);
     if ((m = /^#\/book\/([a-z0-9]+)$/.exec(where))) return showBook(m[1]);
     if ((m = /^#\/read\/([a-z0-9]+)\/([a-z0-9]+)$/.exec(where))) return showReader(m[1], m[2], params);
@@ -3889,7 +3892,7 @@
   });
   window.addEventListener('pagehide', leavePage);
 
-  /* ---------- For the pages kept in their own files (map-page.js) ---------- */
+  /* ---------- For the pages kept in their own files (map-page.js, backups.js) ---------- */
 
   // A page drawn by another file asks to hear when it's left (to save what's waiting and stop
   // what's running).
@@ -3922,7 +3925,7 @@
   });
 
   // The first page is drawn once the server has answered and the scripts after this one (the
-  // map's) have run, which they all have by DOMContentLoaded.
+  // map's, the backups') have run, which they all have by DOMContentLoaded.
   const scriptsRun = new Promise((ok) => document.addEventListener('DOMContentLoaded', ok, { once: true }));
   Promise.all([api('GET', '/api/ping').then((p) => { libraryRoot = p.library || ''; checkFresh(p); }).catch(() => {}), scriptsRun])
     .then(() => {

@@ -9,6 +9,6 @@
     "test": "node --test \"app/tests/*.test.js\""
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.2"
   }
 }

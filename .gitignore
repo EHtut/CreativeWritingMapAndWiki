@@ -1,5 +1,7 @@
-# What you write is kept here, on your computer: your books, your wiki, your map. It never goes into git.
+# What you write is kept here, on your computer: your books, your wiki, your map. It never goes into git,
+# and nor do the backups of it.
 /library/
+Writing backup *.zip
 *.bak
 
 # Left by the system or an editor

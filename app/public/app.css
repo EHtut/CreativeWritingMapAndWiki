@@ -694,8 +694,9 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .mapsvg .m-coast { stroke: var(--coast); stroke-width: 2px; }
 .mapsvg .m-riv { fill: var(--river); stroke: var(--river); }
 .mapsvg .m-rivin { fill: var(--sea); }
-.mapsvg .m-canal { stroke: var(--river); stroke-width: .95; }
-.mapsvg .m-canalin { stroke: var(--sea); stroke-width: .8; }
+.mapsvg .m-canal { stroke: var(--river); stroke-width: .95; stroke-linecap: butt; }
+.mapsvg .m-canalin { stroke: var(--sea); stroke-width: .8; stroke-linecap: butt; }
+.mapsvg .m-trail { stroke: var(--map-ink); stroke-width: .13; stroke-dasharray: .42 .34; opacity: .7; }
 .mapsvg .m-lane { stroke: var(--map-ink); stroke-width: .36; }
 .mapsvg .m-lanein { stroke: var(--track); stroke-width: .24; }
 .mapsvg .m-ust { stroke: var(--map-ink); stroke-width: .62; }
@@ -720,6 +721,8 @@ main:has(> .atlas) { max-width: none; padding: 0; }
 .mapsvg .m-wall { stroke: var(--map-ink); stroke-width: .42; }
 .mapsvg .m-wallin { stroke: var(--stone); stroke-width: .28; }
 .mapsvg .m-fence { stroke: var(--map-ink); stroke-width: .17; }
+.mapsvg .m-bridge { stroke: var(--map-ink); stroke-width: .24; }
+.mapsvg .m-bridgein { stroke: var(--stone); stroke-width: .13; }
 .mapsvg .m-tower { fill: var(--stone); stroke: var(--map-ink); stroke-width: .08; }
 /* (a softer ink than the coast's, so the names stand out from the trees and mountains) */
 .mapsvg .m-tuft { stroke: var(--glyph); stroke-width: 1.1px; }

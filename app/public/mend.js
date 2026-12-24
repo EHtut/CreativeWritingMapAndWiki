@@ -6,6 +6,7 @@
   the new way. This is the geometry of that. read() makes out which part of a line a stroke is
   for, lay() lays the stroke in its place, along() finds the parts of a line that others run along
   with it, and share() works out how the stroke goes for one of those, so that it can move too.
+  untangle() is for a loop as it was first drawn: it takes out the slips of the pencil.
 
   A stroke is kept as { pts, over, tail }: pts from the place where it leaves the line; over, a
   point on the part of the line it took the place of (which tells which way round a ring that
@@ -225,6 +226,40 @@
       return { stroke: out, gone: mine };
     }
 
-    return { read, lay, along, share };
+    /* ---------- A loop without its tangles ---------- */
+
+    // A closed line without its slips of the pencil: the small loops where it crosses itself, the
+    // spikes and slits where it runs out and straight back, and the fold where a loop was drawn on
+    // past the place it began. Where two parts of it come within neck of each other they're
+    // joined, and what's between them goes, if that's much the longer way round and no more than
+    // small of all its ground (a share of it). It's the same line when there are none, and
+    // otherwise has a point about every step units.
+    function untangle(line, neck, small, step) {
+      let ring = L.resample(line, step, true), tangled = false;
+      for (let round = 0; round < 20 && ring.length > 11; round++) {
+        const n = ring.length, w = path(ring, true), cum = w.cum, sum = [0]; // (sum: twice the ground up to each point)
+        for (let i = 0; i < n; i++) sum.push(sum[i] + w.pts[i][0] * w.pts[i + 1][1] - w.pts[i + 1][0] * w.pts[i][1]);
+        let best = null;
+        for (let i = 0; i < n; i++) for (let k = i + 3; k < n; k++) {
+          const a = ring[i], b = ring[k], dx = Math.abs(b[0] - a[0]), dy = Math.abs(b[1] - a[1]);
+          if (dx > neck || dy > neck) continue;
+          const d = Math.hypot(dx, dy), long = cum[k] - cum[i], less = Math.min(long, w.long - long), gain = less - d * 2.2;
+          if (d > neck || gain < step * 2 || (best && gain <= best.gain)) continue;
+          const part = sum[k] - sum[i] + b[0] * a[1] - a[0] * b[1], off = long === less ? part : sum[n] - part;
+          if (Math.abs(off) <= small * Math.abs(sum[n])) best = { i, k, d, gain, inner: long === less };
+        }
+        if (!best) break;
+        tangled = true;
+        // What's kept, from where it's joined and round to there again. Two parts that run the same way
+        // (a fold) are joined at a slant, not by a step from one to the other.
+        const { i, k, d, inner } = best, kept = inner ? ring.slice(k).concat(ring.slice(0, i + 1)) : ring.slice(i, k + 1), m = kept.length;
+        const way = (p, q) => { const l = L.dist(p, q) || 1; return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; }, u = way(kept[Math.max(0, m - 4)], kept[m - 1]), v = way(kept[0], kept[Math.min(3, m - 1)]);
+        const back = u[0] * v[0] + u[1] * v[1] > 0.3 ? Math.min(Math.round(d * 1.5 / step), m >> 3) : 0;
+        ring = back ? kept.slice(back, m - back) : kept;
+      }
+      return tangled ? ring : line;
+    }
+
+    return { read, lay, along, share, untangle };
   };
 });

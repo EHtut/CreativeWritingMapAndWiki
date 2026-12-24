@@ -319,12 +319,12 @@
     el.gRiverIn = s('g', null, s('use', { href: '#atlas-rivers', class: 'm-rivin' })),
     // The edges of every road, street and lane, and of the open middle of town, go under all of their
     // middles, so that they open into each other where they meet.
-    el.gPlan1 = s('g', null, pz('grounds', { class: 'm-grounds' }), pz('canal', { class: 'm-canal' }), pz('canalIn', { class: 'm-canalin' }),
+    el.gPlan1 = s('g', null, pz('track', { class: 'm-trail' }), pz('grounds', { class: 'm-grounds' }), pz('canal', { class: 'm-canal' }), pz('canalIn', { class: 'm-canalin' }),
       pz('lane', { class: 'm-lane' }), pz('ust', { class: 'm-ust' }), pz('plazaLine', { class: 'm-plazaline' })),
     el.gRoads = s('g', null, p('road', { class: 'm-road' })),
     el.gPlanIn = s('g', null, pz('laneIn', { class: 'm-lanein' }), pz('ustIn', { class: 'm-ustin' })),
     el.gRoadIn = s('g', null, p('roadIn', { class: 'm-roadin' }), p('border', { class: 'm-border' })),
-    el.gPlan2 = s('g', null, pz('plaza', { class: 'm-plaza' }), pz('garden', { class: 'm-garden' }), pz('grove', { class: 'm-grove' }), pz('groveShade', { class: 'm-dusk' }), pz('house', { class: 'm-house' }), pz('houseShade', { class: 'm-dusk' }), p('roof', { class: 'm-roof' }),
+    el.gPlan2 = s('g', null, pz('bridge', { class: 'm-bridge' }), pz('bridgeIn', { class: 'm-bridgein' }), pz('plaza', { class: 'm-plaza' }), pz('garden', { class: 'm-garden' }), pz('grove', { class: 'm-grove' }), pz('groveShade', { class: 'm-dusk' }), pz('house', { class: 'm-house' }), pz('houseShade', { class: 'm-dusk' }), p('roof', { class: 'm-roof' }),
       pz('greatEdge', { class: 'm-greatedge' }), pz('great', { class: 'm-great' }), pz('greatShade', { class: 'm-dusk' }), pz('greatInk', { class: 'm-greatink' }), p('ward', { class: 'm-ward' }), p('ruin', { class: 'm-ruin' }), pz('fence', { class: 'm-fence' }), pz('wall', { class: 'm-wall' }), pz('wallIn', { class: 'm-wallin' }), pz('tower', { class: 'm-tower' })),
     el.gGlyph = s('g', null, p('mark', { class: 'm-mark' }), p('home', { class: 'm-home' }), p('homeRuin', { class: 'm-home is-ruin' }), p('tuft', { class: 'm-tuft' }), el.gTrees = s('g')),
     p('regionLine', { class: 'm-region' }),
@@ -812,7 +812,7 @@
       M.planKey = planKey;
       // (which part of a street map goes in each layer; of a ruined town, only the outlines of what stood there)
       const all = (part) => plans.map(([, P]) => P[part]).join(''), stands = (part) => plans.map(([tw, P]) => (M.ruins.has(tw.id) ? '' : P[part])).join('');
-      for (const [part, ...keys] of [['wallD', 'wall', 'wallIn'], ['fenceD', 'fence'], ['towerD', 'tower'], ['laneD', 'lane', 'laneIn'], ['ustreetD', 'ust', 'ustIn'], ['canalD', 'canal', 'canalIn'], ['groundsD', 'grounds'], ['plazaD', 'plaza', 'plazaLine'], ['gardenD', 'garden'], ['groveD', 'grove'], ['groveShadeD', 'groveShade'], ['districtD', 'ward']]) for (const key of keys) setD(key, all(part));
+      for (const [part, ...keys] of [['wallD', 'wall', 'wallIn'], ['fenceD', 'fence'], ['towerD', 'tower'], ['laneD', 'lane', 'laneIn'], ['ustreetD', 'ust', 'ustIn'], ['canalD', 'canal'], ['canalInD', 'canalIn'], ['groundsD', 'grounds'], ['plazaD', 'plaza', 'plazaLine'], ['gardenD', 'garden'], ['groveD', 'grove'], ['groveShadeD', 'groveShade'], ['bridgeD', 'bridge', 'bridgeIn'], ['trackD', 'track'], ['districtD', 'ward']]) for (const key of keys) setD(key, all(part));
       for (const [part, ...keys] of [['houseD', 'house'], ['roofD', 'roof'], ['shadeD', 'houseShade'], ['greatD', 'great', 'greatEdge'], ['greatInkD', 'greatInk'], ['greatShadeD', 'greatShade']]) for (const key of keys) setD(key, stands(part));
       setD('ruin', plans.map(([tw, P]) => (M.ruins.has(tw.id) ? P.houseD + P.greatD : '')).join(''));
     }

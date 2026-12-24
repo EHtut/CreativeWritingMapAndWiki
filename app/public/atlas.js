@@ -11,8 +11,10 @@
   another version (which counts the version up by one). A line wanders between the points you
   drew, as a real river or road does. Then each is fitted to what's round it: rivers end at the
   water, roads in the middle of a town, areas reach the coast they were drawn up to, go by the
-  borders you drew and share the ground out between them (areas.js), and a mountain stands under a
-  town that's on its range. Once it's drawn, any line can be put right by drawing over a part of it
+  borders you drew and share the ground out between them (areas.js), a mountain stands under a
+  town that's on its range, and a city's outline loses the slips of the pencil (untangle in mend.js),
+  with any road drawn along it going round outside. Its streets are laid out by layCity, and made to
+  go together with each other and the water by streets.js. Once it's drawn, any line can be put right by drawing over a part of it
   (redraw, below, and mend.js).
 
   What's drawn on it: lands and lakes, and on them mountains, rivers, roads, forests, marshes and
@@ -56,9 +58,9 @@
 */
 'use strict';
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./areas.js'), require('./places.js'), require('./mend.js'), require('./sites.js'), require('./trees.js'));
-  else root.Atlas = factory(root.Areas, root.Places, root.Mend, root.Sites, root.Trees);
-})(typeof self !== 'undefined' ? self : this, function (areas, places, mend, sites, trees) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./areas.js'), require('./places.js'), require('./mend.js'), require('./sites.js'), require('./streets.js'), require('./trees.js'));
+  else root.Atlas = factory(root.Areas, root.Places, root.Mend, root.Sites, root.Streets, root.Trees);
+})(typeof self !== 'undefined' ? self : this, function (areas, places, mend, sites, streets, trees) {
   /* ---------- Geometry ---------- */
 
   const L = {};
@@ -304,6 +306,7 @@
   const { MARKS, BUILDINGS, standing, boxRound, fitted, markNamed, buildingNamed } = places(L);
   const Line = mend(L);
   const { seat, fore, yard, around: goRound, web, crowd, crown, grove } = sites(L);
+  const { parts: pieces, wayAt, alongside, apart, widest, over, parapets, harbour } = streets(L);
   const { TREES, INKS, DRAWN, treeNamed, woodOf, mixOf, inOrder } = trees(L);
   // A hipped roof seen from above, on a box (its middle q, w long and dep deep, turned by ang, its
   // corners k): { lines (a ridge along its length, and a hip from each corner to the nearer end of
@@ -655,21 +658,40 @@
   // just a town is round, and as big as the ring it was drawn with is on average. A city fills
   // its outline (ring), and its r is that of a round town with as much room. Its middle is where
   // it's kept (market), or else well inside it, where ok(p), if it's given, says it can be.
-  // within is the outline it has left, when it has given some of its own up to another (citiesOf).
+  // within is the outline it has left, when it has given some of its own up to another (citiesOf),
+  // or the one it's known to have; rough is that as it was before it was tidied (cornered).
   // (its walls run straight from corner to corner: bendOf is how far they can stray from the line
   // you drew, for one that has as much ground as that)
   const bendOf = (area) => L.clamp(Math.sqrt(area / Math.PI) * 0.055, 0.2, 1.7);
   // Such a wall or edge, inked: far(line, long) is how far it can stray from the line, which has a
-  // point about every fine units, and step(long) how far apart its own points are.
+  // point about every fine units, and step(long) how far apart its own points are. A slip of the
+  // pencil in a loop, or one that ends past the place it began, is put right first: no wall crosses
+  // itself, or runs out and straight back.
   const cornered = (sh, closed, fine, far, step) => {
-    const first = L.catmull(sh.redrawn && sh.redrawn.from || sh.pts, closed, fine), long = L.cum(closed ? first.concat([first[0]]) : first).pop() || 1, stray = far(first, long), apart = step(long);
-    const ink = (pts, s) => (s ? L.straight(L.catmull(pts, false, Math.min(fine, s.px * 4)), Math.min(stray, Math.max(s.px * 5, 0.1)), apart, false) : L.straight(first, stray, apart, closed));
-    return SETTLED.includes(sh.kind) ? { ring: ink(sh.pts), mends: mendsOf(sh, ink) } : { ring: corrected(sh, closed, ink) };
+    const inked = (as) => {
+      const first = as(L.catmull(sh.redrawn && sh.redrawn.from || sh.pts, closed, fine)), long = L.cum(closed ? first.concat([first[0]]) : first).pop() || 1, stray = far(first, long), apart = step(long);
+      const ink = (pts, s) => (s ? L.straight(L.catmull(pts, false, Math.min(fine, s.px * 4)), Math.min(stray, Math.max(s.px * 5, 0.1)), apart, false) : L.straight(first, stray, apart, closed));
+      if (SETTLED.includes(sh.kind)) return { ring: ink(sh.pts), mends: mendsOf(sh, ink) };
+      const ring = corrected(sh, closed, ink), tidy = as(ring); // (a stroke laid over it can leave some too)
+      return { ring: tidy === ring ? ring : L.straight(tidy, stray, apart, true) };
+    };
+    let slips = false;
+    const got = inked((line) => { const out = neat(line, closed); slips = slips || out !== line; return out; });
+    // (rough: what it would be with its slips left in)
+    return slips ? Object.assign(got, { rough: inked((line) => line).ring }) : got;
   };
-  function townOf(sh, ok, within) {
+  // A loop round a place, untangled: nowhere in it is narrower than a street with houses on it.
+  const neat = (line, closed) => {
+    if (!closed || line.length < 12) return line;
+    const r = Math.sqrt(Math.abs(L.area(line)) / Math.PI);
+    return Line.untangle(line, L.clamp(r * 0.18, 0.3, 3.4), 0.07, L.clamp(r / 40, 0.12, 0.8));
+  };
+  function townOf(sh, ok, within, rough) {
     if (sh.kind === 'city' && sh.pts.length > 2) {
-      const ring = within || cornered(sh, true, 1, (line) => bendOf(Math.abs(L.area(line))), (long) => Math.max(0.5, long / 144)).ring, bb = L.bbox(ring);
-      return { sh, id: sh.id, c: sh.market && L.inPoly(sh.market, ring) ? sh.market.slice() : heartOf(ring, bb, ok), r: L.clamp(Math.sqrt(Math.abs(L.area(ring)) / Math.PI), 2, 150), bb, ring };
+      const edge = within ? { ring: within, rough } : cornered(sh, true, 1, (line) => bendOf(Math.abs(L.area(line))), (long) => Math.max(0.5, long / 144)), { ring } = edge, bb = L.bbox(ring);
+      // (tidying its outline doesn't move its middle)
+      const heart = () => { const by = edge.rough || ring, c = heartOf(by, L.bbox(by), ok); return by === ring || L.inPoly(c, ring) ? c : heartOf(ring, bb, ok); };
+      return { sh, id: sh.id, c: sh.market && L.inPoly(sh.market, ring) ? sh.market.slice() : heart(), r: L.clamp(Math.sqrt(Math.abs(L.area(ring)) / Math.PI), 2, 150), bb, ring, rough: edge.rough || null };
     }
     const ring = evenRing(sh.pts);
     const c = L.centroid(ring);
@@ -1056,6 +1078,7 @@
   const marketOf = (r) => 0.9 + r * 0.06;
   const GATE = 0.62; // how far from the middle of a street a wall it goes through stops
   const BESIDE = 2.6; // two roads into a town that run closer together than this run as one
+  const OFF_WALL = 1.15; // a road that runs along a city's wall keeps this far from it
 
   // A road, as it was drawn but run into the middle of the towns it comes to. One that ends in a town, a little short of it or a little past it ends there,
   // and one that goes close by the middle of a town goes through it. { line, hubs, step }: the
@@ -1098,6 +1121,45 @@
     return { line: pts, hubs, step: (a, b) => (close(a) || close(b) ? 0.5 : 1.5) };
   }
 
+  // Where a road (r: { line, hubs, pts }, as in joinRoads) runs along a city's wall, half under it
+  // or in at one place and out again at the next, it goes round outside instead: its line then, or
+  // null when it's clear of the wall already.
+  function pastWall(r, tw) {
+    const { pts } = r, inn = Math.min(3.5, tw.r * 0.3), deep = pts.map((p) => (L.inBB(p, tw.bb, OFF_WALL) ? -offTown(tw, p) : -9)), parts = [];
+    const some = (a, b, more) => { for (let i = a; i <= b; i++) if (deep[i] > more) return true; return false; };
+    for (let a = 0, b; a < pts.length; a = b + 1) {
+      for (b = a; b + 1 < pts.length && deep[a] > -OFF_WALL && deep[b + 1] > -OFF_WALL;) b++;
+      if (deep[a] <= -OFF_WALL) continue;
+      // From a to b it's in the city, or right by it. If it goes well in, only what's before the
+      // last place it comes in at (and after the first it goes out at) is along the wall.
+      let i = a, j = b;
+      while (i <= b && deep[i] < inn) i++;
+      if (i > b) { if (some(a, b, 0.3 - OFF_WALL)) parts.push([a, b]); continue; }
+      while (j > i && deep[j] < inn) j--;
+      while (i > a && deep[i] > 0) i--;
+      while (j < b && deep[j] > 0) j++;
+      if (deep[i] <= 0 && some(a, i, 0)) parts.push([a, i]);
+      if (deep[j] <= 0 && some(j, b, 0)) parts.push([j, b]);
+    }
+    const round = parts.length ? goRound(tw.ring, OFF_WALL) : [], n = round.length;
+    if (n < 4) return null;
+    const at = new Map(pts.map((p, i) => [p, i])), line = [];
+    let from = 0, last = null;
+    // (its own points up to there, but for any right by where it leaves them)
+    const own = (to, next) => { for (const p of r.line) { const i = at.get(p); if (i >= from && i <= to && (r.hubs.has(p) || [last, next].every((q) => !q || L.dist(p, q) > 1))) line.push(p); } };
+    for (const [i, j] of parts) {
+      const [s, e] = [pts[i], pts[j]].map((p) => round.reduce((m, q, k) => (L.dist(q, p) < L.dist(round[m], p) ? k : m), 0)), mid = pts[(i + j) >> 1];
+      const [way] = [1, n - 1].map((on) => { const w = [round[s]]; for (let k = s; k !== e;) { k = (k + on) % n; w.push(round[k]); } return w; }).map((w) => ({ w, cost: L.cum(w).pop() + L.nearest(mid, w).d * 4 })).sort((p, q) => p.cost - q.cost);
+      const path = way.w.length > 1 ? L.resample(way.w, L.clamp(L.cum(way.w).pop() / 3, 0.6, 1.8), false) : way.w;
+      own(i - 1, path[0]);
+      line.push(...path);
+      from = j + 1;
+      last = path[path.length - 1];
+    }
+    own(pts.length - 1, null);
+    return line.length > 1 ? line : null;
+  }
+
   // The map's roads, from their lines (roadOf), with those that end at another road brought onto
   // it: one that ends a little short of it goes on to it, and one that ends a little past it is
   // cut back. Roads that come into a town side by side run into one before they get there. For
@@ -1130,15 +1192,24 @@
       return { to: q.p, k };
     };
     // (a road that's moved can leave another that met it a little off, so it's done again)
-    for (let round = 0, moved = true; moved && round < 3; round++) {
-      moved = false;
-      for (const r of roads) for (let end = 0; end < 2; end++) {
-        const m = r.hubs.has(r.line[0]) ? null : meet(r);
-        if (m) { r.line = [m.to].concat(r.line.slice(m.k)); ink(r); moved = true; }
-        r.line.reverse();
-        r.pts.reverse();
+    const meetAll = () => {
+      for (let round = 0, moved = true; moved && round < 3; round++) {
+        moved = false;
+        for (const r of roads) for (let end = 0; end < 2; end++) {
+          const m = r.hubs.has(r.line[0]) ? null : meet(r);
+          if (m) { r.line = [m.to].concat(r.line.slice(m.k)); ink(r); moved = true; }
+          r.line.reverse();
+          r.pts.reverse();
+        }
       }
+    };
+    meetAll();
+    let moved = false;
+    for (const tw of towns) if (tw.ring) for (const r of roads) {
+      const line = boxesMeet(r.bb, tw.bb, OFF_WALL) && pastWall(r, tw);
+      if (line) { r.line = line; ink(r); moved = true; }
     }
+    if (moved) meetAll();
     // The ways into a town, longest road first: each as its road's points from the middle of the
     // town out. One that runs beside another before it gets there follows it the rest of the way in.
     const drawn = new Map(roads.map((r) => [r, new Set()])); // (the points of each that another's drawn along)
@@ -1631,7 +1702,7 @@
     const rivers = lines.flatMap((rv) => courses.get(rv.sh.id).map((c) => Object.assign({}, rv, c)));
     // (a city's middle is on dry land, a little way off its rivers)
     const towns = towns0.map((tw) => (!tw.ring ? tw : Object.assign(tw, { c: gen(cache, tw.sh, tSig0 + waterMark + mark(of('river')), () => ({
-      c: townOf(tw.sh, (p) => (!ground || ground.onLand(p)) && rivers.every((rv) => !L.inBB(p, rv.bb, 6) || offWater(p, rv) > marketOf(tw.r) + 0.8), tw.ring).c
+      c: townOf(tw.sh, (p) => (!ground || ground.onLand(p)) && rivers.every((rv) => !L.inBB(p, rv.bb, 6) || offWater(p, rv) > marketOf(tw.r) + 0.8), tw.ring, tw.shared.length ? null : tw.rough).c
     }), 'heart').c })));
     const tSig = townSig(towns);
     const ways = of('road').map((sh) => gen(cache, sh, tSig + waterMark, () => roadOf(sh, towns, ground)));
@@ -1887,11 +1958,12 @@
   // The street map of a town: its wall and towers (a town with a radius of 8 units or more is
   // walled), gates where roads and streets cross a wall, a place in the middle the roads run into
   // (or a street leads out from, to a road that only passes by) with a great building on it, lanes
-  // branching off them, houses along every street and filling the blocks between, and whatever you
-  // drew on it yourself (districts, buildings, gardens, walls, streets and canals). A city fills
-  // its outline, laid out by layCity, and has more great buildings. A town inside a city lines its
-  // houses up with the city's streets too, and the city's own keep out of the town.
-  // Cached like world().
+  // branching off them, houses along every street with smaller ones behind, and whatever you drew
+  // on it yourself (districts, buildings, gardens, walls, streets and canals). A village no road
+  // comes to has lanes of its own, and paths into the fields. A city fills its outline, laid out by
+  // layCity, and has more great buildings. A town inside a city lines its houses up with the city's
+  // streets too, and the city's own keep out of the town. There's a bridge wherever a street goes
+  // over water, and nothing else stands in it. Cached like world().
   function plan(tw, W, cache) {
     cache = cache || new Map();
     const ex = W.cityShapes.filter((x) => x.town === tw.id || x.kind === 'wall').map((x) => x.id + ':' + x.kind + ':' + drawnAs(x) + ':' + x.name + ':' + (x.canon ? 1 : 0) + ':' + x.mark).join(',');
@@ -1991,17 +2063,34 @@
     return suit[seedOf(tw.sh) % suit.length];
   }
 
+  // Whether there's land at a point, for the many points of a street map (all in box): from a fine
+  // grid, and only right by a shore from the outlines themselves.
+  function landIn(W, box) {
+    const { shore, onLand } = W.ctx, mid = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], far = Math.hypot(box[2] - box[0], box[3] - box[1]) / 2;
+    if (Math.abs(shore(mid)) > far + 4) return onLand(mid) ? () => true : () => false;
+    const step = L.clamp(far / 200, 0.2, 0.6), g = { x0: box[0] - 1, y0: box[1] - 1, step, nx: Math.ceil((box[2] - box[0] + 2) / step) + 1, ny: Math.ceil((box[3] - box[1] + 2) / step) + 1 }, dry = new Uint8Array(g.nx * g.ny);
+    for (const l of W.lands) if (boxesMeet(l.bb, box, 1)) L.fillRing(l.poly, g, dry);
+    for (const l of W.lakes) if (boxesMeet(l.bb, box, 1)) L.fillRing(l.poly, g, dry, 0);
+    // (2: right by a shore)
+    const at = dry.slice(), by = [1, -1, g.nx, -g.nx, g.nx + 1, g.nx - 1, 1 - g.nx, -1 - g.nx];
+    for (let j = 1; j < g.ny - 1; j++) for (let i = 1; i < g.nx - 1; i++) { const k = j * g.nx + i; if (dry[k] !== dry[k + 1] || dry[k] !== dry[k + g.nx]) for (const d of by) at[k + d] = at[k] = 2; }
+    return (p) => {
+      const i = Math.round((p[0] - g.x0) / step), j = Math.round((p[1] - g.y0) / step), v = i > 0 && j > 0 && i < g.nx - 1 && j < g.ny - 1 ? at[j * g.nx + i] : 2;
+      return v === 2 ? onLand(p) : v === 1;
+    };
+  }
+
   // (city is the street map of the city it's in, or null)
   function genPlan(tw, W, city) {
     const sh = tw.sh, a = amountOf(sh), f = L.f2;
     const rnd = L.rng((seedOf(sh) ^ 0x5bd1e995) >>> 0);
-    const c = tw.c, r = tw.r, onLand = W.ctx.onLand;
+    const c = tw.c, r = tw.r;
     const walled = !!tw.ring || r >= 8, mk = c.slice(), field = tw.ring ? cityField(tw) : null, big = L.clamp(r / 21, 1, 1.9);
     const mr = placeIn(tw, W.ctx, W.rivers);
     // How far out of town a point is: r at its edge.
     const far = field ? (p) => r - field.depth(p) : (p) => L.dist(p, c);
     const R2 = field ? r + OUT : r * 2.2, around = tw.bb.map((v, i) => v + (i < 2 ? r - R2 : R2 - r));
-    const near = (bb) => boxesMeet(bb, around, 0);
+    const near = (bb) => boxesMeet(bb, around, 0), onLand = landIn(W, around);
     // The stretches of a line near the town, each as [from, to): which of its points they are.
     const spans = (pts) => {
       const out = [];
@@ -2048,32 +2137,31 @@
       }
       uStreets.push(st);
     }
-    const canals = ex.filter((x) => x.kind === 'canal').map((x) => lineIn(x, false));
+    // (a canal ends at the shore of the sea, a lake or a river it runs out into, and the water in it
+    // a little way past that, so that its mouth is open)
+    const dug = ex.filter((x) => x.kind === 'canal').map((x) => lineIn(x, false)), canals = dug.flatMap((cn) => pieces(cn, false, (p) => !onLand(p) || riversL.some((rv) => offWater(p, rv) < 0)));
+    const mouths = canals.map((cn) => [0, 1].reduce((line) => { const e = line[line.length - 1], [x, y] = wayAt(line, line.length - 1, 2), q = [e[0] + x * 0.45, e[1] + y * 0.45], out = !onLand(q) || riversL.some((rv) => offWater(q, rv) < 0); return (out ? line.concat([q]) : line).slice().reverse(); }, cn));
     const squares = ex.filter((x) => x.kind === 'square').map((x) => lineIn(x, true)), sites = W.buildings.filter((b) => b.sh.town === tw.id);
     const gardens = ex.filter((x) => x.kind === 'garden').map((x) => lineIn(x, true));
-    const wet = (p, pad) => riversL.some((rv) => offWater(p, rv) < pad) || canals.some((cn) => L.lineDist(p, cn) < 0.48 + pad);
-    // The stretches of a line that pass test(p) nowhere (a wall is broken by gates and water).
-    const pieces = (loop, closed, test) => {
-      const pts = L.resample(loop, 0.25, closed), flags = pts.map(test), out = [];
-      let cur = [];
-      for (let i = 0; i < pts.length; i++) { if (flags[i]) { if (cur.length > 1) out.push(cur); cur = []; } else cur.push(pts[i]); }
-      if (cur.length > 1) out.push(cur);
-      if (closed && out.length && !flags[0] && !flags[flags.length - 1]) {
-        if (out.length === 1) out[0].push(pts[0]);
-        else { const first = out.shift(); out[out.length - 1] = out[out.length - 1].concat(first); }
-      }
-      return out;
+    // Whether there's a river or a canal within pad of a point.
+    const flow = web(), broadest = Math.max(0.48, ...riversL.flatMap((rv) => rv.half)), flows = riversL.length + canals.length > 0;
+    for (const { pts, half } of riversL.concat(canals.map((pts) => ({ pts, half: null })))) for (let i = 1; i < pts.length; i++) flow.put({ half: half ? Math.max(half[i - 1], half[i]) : 0.48 }, [pts[i - 1], pts[i]]);
+    const wet = (p, pad) => {
+      let on = false;
+      const R = pad + broadest;
+      if (flows && R > 0) flow.each([p[0] - R, p[1] - R, p[0] + R, p[1] + R], (a, b, s) => { on = on || L.segDist(p, a, b) - s.half < pad; });
+      return on;
     };
     // The walls you drew, and those of them that are a building's own (its grounds are inside).
     const yours = wallsIn(ex).map((w) => Object.assign(w, { bb: L.bbox(w.pts) })), byWall = (p, d, but) => yours.some((w) => w !== but && L.inBB(p, w.bb, d) && L.lineDist(p, w.pts, w.closed) < d), own = yours.filter((w) => sites.some((b) => b.own === w.sh.id)), grounds = own.map((w) => ({ pts: w.pts, bb: L.bbox(w.pts) }));
     // A city's own streets, squares, gardens and great buildings.
-    const lay = field ? layCity(tw, W, field, roadsL.concat(uStreets), wet, squares.concat(gardens, sites.map((b) => L.rect(b.drew.at, b.drew.w, b.drew.d, b.drew.ang)), sites.map((b) => b.ring), own.map((w) => w.pts)), mr) : null;
+    const lay = field ? layCity(tw, W, field, roadsL.concat(uStreets), { onLand, wet, rivers: riversL.concat(canals.map((pts) => ({ pts, half: pts.map(() => 0.48) }))) }, squares.concat(gardens, sites.map((b) => L.rect(b.drew.at, b.drew.w, b.drew.d, b.drew.ang)), sites.map((b) => b.ring), own.map((w) => w.pts)), mr) : null;
     if (lay) gardens.push(...lay.parks);
 
     // The great buildings: yours, the one in the middle of town (unless one of yours is there), and
     // the city's, each with its front to a street and a yard round it.
     const ringOf = (st) => st.concat([st[0]]);
-    const ways = roadsL.concat(uStreets, lay ? lay.avenues.concat(lay.rings.map(ringOf), lay.streets) : []).map((pts) => ({ pts, half: 0.31 })).concat(lay ? lay.inner.map(ringOf).concat(lay.lanes).map((pts) => ({ pts, half: 0.18 })) : []);
+    const ways = roadsL.concat(uStreets, lay ? lay.avenues.concat(lay.rings.map(ringOf), lay.quays, lay.streets) : []).map((pts) => ({ pts, half: 0.31 })).concat(lay ? lay.inner.map(ringOf).concat(lay.paths, lay.lanes).map((pts) => ({ pts, half: 0.18 })) : []);
     const theirYards = field ? W.buildings.filter((b) => W.towns.some((o) => o.id === b.sh.town && !o.ring && field.depth(o.c) > -o.r)).map((b) => yard(b.type === 'arena', b)) : [];
     const great = [], yards = [], room = (at, rad) => !great.some((o) => L.dist(L.centroid(o.ring), at) < o.r + rad);
     const stand = (type, box, more) => {
@@ -2114,15 +2202,29 @@
     const inGrounds = (p) => grounds.some((g) => L.inBB(p, g.bb, 0.6) && (L.inPoly(p, g.pts) || L.lineDist(p, g.pts, true) < 0.6)), kept = (p) => inYard(p) || inGrounds(p) || inTowns(p) || cityOpen.some((o) => L.inBB(p, o.bb, 0) && L.inPoly(p, o.pts));
     uStreets = uStreets.flatMap((st) => (st.some(inYard) ? pieces(st, false, inYard) : [st]));
     const drew = uStreets.length; // (the first of them are yours)
+    // The city's own streets keep apart, with room for houses between them: one that would run along
+    // right beside another leaves that stretch out.
+    const beyond = web(), sp = houseIn(tw), keepApart = (st) => { const got = apart(st, beyond.each, 0.45 + sp * 0.8, 1.6).filter((pc) => pc.length > 4); got.forEach((pc) => beyond.put(pc, pc)); return got; };
     if (lay) {
       uStreets.push(...lay.avenues.flatMap((st) => (st.some(kept) ? pieces(st, false, kept) : [st])));
-      // (one that would run along another, half over it, stops when it comes to it)
-      const main = web(), off = (p) => !onLand(p) || wet(p, 0.3) || L.dist(p, mk) < mr || kept(p) || !!main.near(p, 0.62);
-      roadsL.concat(uStreets).forEach((st) => main.put(st, st));
-      // (and none's so short that it's only a blot)
-      const runs = (st, closed) => pieces(st, closed, off).filter((pc) => pc.length > 4), rings = lay.rings.flatMap((st) => runs(st, true));
+      // A street comes down to the water and stops, on the street there, but for a few that go over
+      // it: those that come to it squarely, a good way from the next bridge.
+      const main = web(), bridged = [], dry = (p) => onLand(p) && !wet(p, 0.3);
+      roadsL.concat(uStreets).forEach((st) => { main.put(st, st); beyond.put(st, st); over(st, (p) => wet(p, 0)).forEach((x) => bridged.push({ at: x.mid, far: 0 })); });
+      const bridge = (st) => {
+        for (const x of over(st, (p) => wet(p, 0.3))) {
+          const a = st[Math.max(0, x.i - 1)], b = st[Math.min(st.length - 1, x.j + 1)], bank = Math.min(...riversL.map((rv) => { const q = L.nearest(x.mid, rv.pts); return q.d < 1.5 ? rv.half[q.i] * 2 + 0.6 : 1.6; }));
+          if (onLand(x.mid) && [a, b].every((p) => dry(p) && field.depth(p) > 2) && x.long < bank * 1.4 && bridged.every((o) => L.dist(o.at, x.mid) > 6.5 * big)) bridged.push({ at: x.mid, far: x.long / 2 + 0.3 });
+        }
+      };
+      const off = (p) => !onLand(p) || (wet(p, 0.3) && !bridged.some((o) => L.dist(p, o.at) < o.far)) || L.dist(p, mk) < mr || kept(p) || !!main.near(p, 0.62);
+      const shut = (p) => !onLand(p) || wet(p, 0.2) || field.depth(p) < 1 || L.dist(p, mk) < mr || kept(p) || !!main.near(p, 0.62);
+      const quays = lay.quays.flatMap((st) => pieces(st, false, shut)).filter((pc) => pc.length > 10).flatMap(keepApart);
+      quays.forEach((st) => main.put(st, st));
+      const lined = (st, closed) => { const line = L.resample(st, 0.25, closed); bridge(closed ? line.concat([line[0]]) : line); return pieces(line, closed, off).filter((pc) => pc.length > 4).flatMap(keepApart); };
+      const rings = lay.rings.flatMap((st) => lined(st, true));
       rings.forEach((st) => main.put(st, st));
-      uStreets.push(...rings, ...lay.streets.flatMap((st) => runs(st, false)));
+      uStreets.push(...quays, ...rings, ...lay.streets.flatMap((st) => lined(st, false)));
     }
     const wall = lay ? tw.ring : walled ? wallOf(tw) : null, inner = walled && !lay ? wall.map((p) => [c[0] + (p[0] - c[0]) * 0.9, c[1] + (p[1] - c[1]) * 0.875]) : null;
     const laneBad = (p) => !onLand(p) || wet(p, 0.3) || kept(p) || byWall(p, 0.45), near0 = (p) => laneBad(p) || L.dist(p, mk) < mr + 0.15;
@@ -2133,7 +2235,11 @@
       const off = (p) => !onLand(p) || wet(p, 0.3) || inYard(p) || (field ? field.depth(p) < 0.6 : !!wall && !L.inPoly(p, wall)) || L.lineDist(p, w.pts, true) < 0.5 || byWall(p, 0.45, w) || !!net.near(p, 0.42);
       lanes.push(...pieces(goRound(w.pts, 0.64), true, off));
     }
-    if (lay) lanes.push(...lay.inner.concat(lay.lanes).flatMap((ln, i) => pieces(ln, i < lay.inner.length, (p) => near0(p) || !!net.near(p, 0.5))).filter((pc) => pc.length > 3));
+    if (lay) {
+      const shut = (p) => !onLand(p) || wet(p, 0.1) || field.depth(p) < 1 || kept(p) || byWall(p, 0.45) || L.dist(p, mk) < mr + 0.15 || !!net.near(p, 0.5);
+      lanes.push(...lay.paths.flatMap((st) => pieces(st, false, shut)).filter((pc) => pc.length > 8).flatMap(keepApart));
+      lanes.push(...lay.inner.concat(lay.lanes).flatMap((ln, i) => pieces(ln, i < lay.inner.length, (p) => near0(p) || !!net.near(p, 0.5))).filter((pc) => pc.length > 3).flatMap(keepApart));
+    }
     lanes.forEach((ln) => net.put(ln, ln));
     const edges = web();
     yards.concat(theirYards).forEach((y) => edges.put(y, ringOf(y.ring)));
@@ -2170,7 +2276,7 @@
           else if (on && on.d > 0.06) line = [on.p].concat(line.length > 2 && (on.p[0] - e[0]) * (e[0] - line[1][0]) + (on.p[1] - e[1]) * (e[1] - line[1][1]) < 0 ? line.slice(1) : line);
           continue;
         }
-        if (field && field.depth(e) < 0.6) continue;
+        if (field && (field.depth(e) < 0.6 || lay.doors.some((o) => L.dist(o.at, e) < 1))) continue;
         const but = mine ? own.find((w) => L.inPoly(b, w.pts)) : null, ahead = [e[0] + (e[0] - b[0]) / l * reach, e[1] + (e[1] - b[1]) / l * reach];
         const q = [net.near(e, reach, st), edges.near(e, reach)].reduce((p, o) => (o && (!p || o.d < p.d) ? o : p), null);
         // (but not back the way it came)
@@ -2203,11 +2309,25 @@
     const placeOf = (p) => (L.dist(p, mk) < mr + 0.36 ? mk : yards.concat(theirYards).find((y) => L.inBB(p, y.bb, 0.36) && (L.inPoly(p, y.ring) || L.lineDist(p, y.ring, true) < 0.36)));
     const leads = (st) => { const at = placeOf(st[0]); if (!at || at !== placeOf(st[st.length - 1]) || L.cum(st).pop() > 4 * big) return true; net.put(st, []); return false; };
     if (lay || own.length) for (let i = 0; i < 2; i++) { uStreets = join(uStreets, lay ? drew : uStreets.length); lanes.splice(0, lanes.length, ...join(lanes, 0).filter(leads)); } // (twice, as what one led to may have gone)
+    if (lay) {
+      const blind = (st) => [st[0], st[st.length - 1]].some((e) => field.depth(e) > 1 && !meets(e, st) && !lay.doors.some((o) => L.dist(o.at, e) < 1));
+      lanes.push(...uStreets.splice(drew).filter((st) => (blind(st) ? true : (uStreets.push(st), false))));
+    }
     // (and where a road of yours stops inside a city, a street goes on from it)
     if (lay) for (const st of roadsL) for (const e of [st[0], st[st.length - 1]]) {
       if (field.depth(e) < 0.6 || meets(e, st)) continue;
       const q = [net.near(e, 3 * big, st), edges.near(e, 3 * big)].reduce((p, o) => (o && (!p || o.d < p.d) ? o : p), null);
       if (q && passes(e, q.p, null)) { const on = L.resample([e, q.p], 0.3, false); uStreets.push(on); net.put(on, on); }
+    }
+    // (the city's gardens end at the streets and lanes round them, wherever those have come to be)
+    if (lay) for (const ring of lay.parks) {
+      const m = L.centroid(ring);
+      ring.forEach((p, i) => {
+        let u = 1;
+        const far = L.dist(m, p);
+        net.each([Math.min(m[0], p[0]) - 0.4, Math.min(m[1], p[1]) - 0.4, Math.max(m[0], p[0]) + 0.4, Math.max(m[1], p[1]) + 0.4], (a, b) => { const x = L.segX(m, p, a, b); if (x) u = Math.min(u, Math.max(0.2, (L.dist(m, x) - 0.4) / far)); });
+        if (u < 1) ring[i] = [L.lerp(m[0], p[0], u), L.lerp(m[1], p[1], u)];
+      });
     }
     // A yard that no street comes to has a drive to the nearest one, from the middle of a side.
     const drives = [];
@@ -2225,22 +2345,62 @@
     }
     lanes.push(...drives);
     const mainSt = roadsL.concat(uStreets);
+    // A path wanders from a point into the fields, for a good while (long, and up to half as much
+    // again) or until it comes to a street, to water, to another town or to where stop(p, u) says.
+    const path = (at, way, long, stop) => {
+      const pts = [at], dice = L.rng((seedOf(sh) ^ L.hash('path' + f(at[0]) + f(way))) >>> 0), end = long * (1 + dice() * 0.5);
+      let ang = way, bend = (dice() - 0.5) * 0.12;
+      for (let u = 0; u < end; u += 0.3) {
+        const e = pts[pts.length - 1], p = [e[0] + Math.cos(ang) * 0.3, e[1] + Math.sin(ang) * 0.3], by = u > 1 ? net.near(p, 0.6) : null;
+        if (by) { pts.push(by.p); break; }
+        if (!onLand(p) || wet(p, 0.4) || kept(p) || byWall(p, 0.45) || stop(p, u) || W.towns.some((o) => o !== tw && offTown(o, p) < 1)) break;
+        pts.push(p);
+        bend += (dice() - 0.5) * 0.036;
+        ang += bend = L.clamp(bend, -0.054, 0.054);
+      }
+      return pts;
+    };
+    // A village that no road (or street of a city it's in) comes to has lanes of its own, out of its
+    // middle and into the fields.
+    const tracks = [];
+    if (!lay && !mainSt.length && !cityStreets.length && !cityLanes.length) {
+      const n = r < 5 ? 2 : r < 10 ? 3 : 4, a0 = rnd() * 6.283;
+      for (let i = 0; i < n; i++) {
+        const way = a0 + (i + (rnd() - 0.5) * 0.5) * 6.283 / n, st = path([mk[0] + Math.cos(way) * mr * 0.9, mk[1] + Math.sin(way) * mr * 0.9], way, r + 3, () => false), edge = st.findIndex((p) => L.dist(p, c) > r * 0.98), at = edge < 0 ? st.length - 1 : edge;
+        if (at < 4) continue;
+        const lane = st.slice(0, at + 1);
+        lanes.push(lane); net.put(lane, lane);
+        if (st.length - at > 5) tracks.push(st.slice(at));
+      }
+    }
     // The walls (the town's, and yours), with a gate wherever a road, a street or a drive crosses one.
     const walls = (wall ? [{ pts: wall, closed: true }] : []).concat(yours), gates = [];
     for (const { pts, closed } of walls) for (const st of mainSt.concat(drives)) if (!lay || pts !== wall || st.some((p) => field.depth(p) <= 0)) for (let i = 0; i < st.length - 1; i++) for (let j = closed ? 0 : 1; j < pts.length; j++) {
       const q = L.segX(st[i], st[i + 1], pts[j], pts[(j || pts.length) - 1]);
       if (q) gates.push({ at: q, st, half: drives.includes(st) ? 0.42 : GATE });
     }
+    if (lay) for (const { at, st } of lay.doors) if (net.near(at, 0.8)) gates.push({ at, st, half: GATE }); // (an avenue ends just inside its gate)
     // (a street that crosses at a slant takes a wider one)
     const atGate = (p) => gates.some((g) => { const d = L.dist(p, g.at); return d < g.half || (d < 3 && L.lineDist(p, g.st) < g.half); });
+    // Out of a gate that no road goes through there's a path into the fields.
+    if (lay) tracks.push(...lay.doors.filter(({ at }) => net.near(at, 0.8)).map(({ at, st }) => { const [x, y] = wayAt(st, st.length - 1, 3); return path(at, Math.atan2(y, x), 8, (p, u) => u > 1 && field.depth(p) > -0.5); }).filter((st) => st.length > 6));
     // (the wall between two cities is drawn once, on the street map of one of them)
     const theirs = (tw.shared || []).filter((x) => x.id < tw.id).map((x) => ({ pts: x.pts, bb: L.bbox(x.pts) })), drawnThere = (p) => theirs.some((x) => L.inBB(p, x.bb, 0.3) && L.lineDist(p, x.pts) < 0.3);
-    // (no stumps between two gates)
-    const built = (w, least) => pieces(w.pts, w.closed, (p) => atGate(p) || wet(p, 0.25) || !onLand(p) || (w.pts === wall && drawnThere(p))).filter((pc) => pc.length > least);
-    const wallP = walls.filter((w) => !own.includes(w)).flatMap((w) => built(w, 5)), fences = own.flatMap((w) => built(w, 2));
+    // (no stumps between two gates: only a tower there, if there's room for one)
+    const between = [];
+    const built = (w, least) => pieces(w.pts, w.closed, (p) => atGate(p) || wet(p, 0.25) || !onLand(p) || (w.pts === wall && drawnThere(p))).filter((pc) => {
+      if (pc.length > least) return true;
+      const mid = pc[pc.length >> 1];
+      if (least > 2 && gates.some((g) => L.dist(g.at, mid) < 2) && !gates.some((g) => L.lineDist(mid, g.st) < 0.7) && !wet(mid, 0.36)) between.push(mid);
+      return false;
+    });
+    // (nor a stretch across a river from the town, with nothing inside it)
+    const guards = (pc) => pc.some((p) => net.near(p, 2.6 * big));
+    const wallP = walls.filter((w) => !own.includes(w)).flatMap((w) => (w.pts === wall && flows ? built(w, 5).filter(guards) : built(w, 5))), fences = own.flatMap((w) => built(w, 2));
     // Its towers: at every corner, by the gates, and here and there along a long stretch. A
     // building's own wall is a lower one, with a post at each.
     const towers = [], posts = [], tower = (p) => { if (!towers.some((q) => L.dist(p, q) < 0.9) && !theirs.some((x) => L.dist(p, x.pts[0]) < 0.9 || L.dist(p, x.pts[x.pts.length - 1]) < 0.9)) towers.push(p); };
+    between.forEach(tower);
     for (const x of tw.shared || []) if (x.id > tw.id) { tower(x.pts[0]); tower(x.pts[x.pts.length - 1]); }
     for (const pc of wallP) {
       const cum = L.cum(pc), at = [0].concat(L.cornersOf(pc), [pc.length - 1]), apart = lay ? 4 * Math.max(1, r / 18) : 4;
@@ -2268,7 +2428,7 @@
       const ang = Math.atan2(pb[1] - pa[1], pb[0] - pa[0]) + side * Math.PI / 2 + turn;
       if (forks.some((k) => L.dist(k.p, p0) < 1.4 && Math.cos(k.ang - ang) > 0)) continue;
       const pts = [p0], fork = { p: p0, ang };
-      let len = 0;
+      let len = 0, beside = 0;
       while (len < maxLen) {
         const last = pts[pts.length - 1], q = [last[0] + Math.cos(ang) * 0.3, last[1] + Math.sin(ang) * 0.3];
         if (!inside(q) || laneBad(q) || L.dist(q, mk) < mr + 0.15) break;
@@ -2276,8 +2436,10 @@
         // (it ends in the first street it comes to)
         const into = len > 0.9 && (streets.find((st) => st !== src && L.lineDist(q, st) < 0.42) || narrow().find((ln) => ln !== src && L.lineDist(q, ln) < 0.36));
         if (into) { pts.push(L.nearest(q, into).p); break; }
+        // (not one that runs along beside another, with no room for houses between them)
+        if (len > 1 && net.near(q, 1.1, src)) beside += 0.3;
       }
-      if (len >= 1.2) { lanes.push(pts); net.put(pts, pts); forks.push(fork); made++; }
+      if (beside < 1.3 && len >= (net.near(pts[pts.length - 1], 0.1, src) ? 1.2 : 2)) { lanes.push(pts); net.put(pts, pts); forks.push(fork); made++; }
     }
 
     // Everything a house must keep clear of, filed by where it is so a house only checks
@@ -2299,11 +2461,14 @@
     narrow().forEach((ln) => addSegs(ln, 0.21, true));
     riversL.forEach((rv) => addSegs(rv.pts, (i) => Math.max(rv.half[i], rv.half[i + 1]) + 0.15, false));
     canals.forEach((cn) => addSegs(cn, 0.56, false));
-    wallP.forEach((pc) => addSegs(pc, 0.3, true));
+    tracks.forEach((st) => addSegs(st, 0.2, true));
+    // (the whole line of a wall, and its towers: nothing's built in the gaps at its gates)
+    walls.filter((w) => !own.includes(w)).forEach(({ pts, closed }) => addSegs(closed ? ringOf(pts) : pts, 0.3, true));
+    towers.forEach((q) => addSegs([q, [q[0] + 0.01, q[1]]], 0.42, false));
     // (and the open ground: squares, gardens, yards, and the grounds inside a building's own wall)
     const open = squares.concat(gardens, yards.concat(theirYards).map((y) => y.ring), cityOpen.map((o) => o.pts), grounds.map((g) => g.pts)).map((pts) => ({ pts, bb: L.bbox(pts) }));
     open.forEach((o, i) => addSegs(L.resample(ringOf(o.pts), 0.6, false), i < open.length - grounds.length ? 0.07 : 0.24, true));
-    const sp = houseIn(tw), dens = L.lerp(0.82, 1, a);
+    const dens = L.lerp(0.82, 1, a);
     // (and what's inside the city next to it)
     const nextTo = W.towns.filter((o) => o !== tw && o.ring && boxesMeet(o.bb, tw.bb, 4));
     const bare = (p) => !open.some((o) => L.inBB(p, o.bb, 0) && L.inPoly(p, o.pts)) && !(lay && nextTo.some((o) => L.inBB(p, o.bb, 0) && L.inPoly(p, o.ring)));
@@ -2326,6 +2491,8 @@
       if (wall ? !outsideOK && !inWall(q) : L.dist(q, c) > r * 1.05) return false;
       const h = { x: q[0], y: q[1], w: w / 2, d: dep / 2, c: Math.cos(ang), s: Math.sin(ang) };
       if (!homes.free(h)) return false;
+      const k = L.rect(q, w, dep, ang), within = field ? field.depth(q) > 0 : true;
+      if (k.some((p) => !onLand(p) || (field && field.depth(p) > 0 !== within))) return false;
       // (all round its edge, about every half unit)
       const nu = Math.ceil(w / 0.45), nv = Math.ceil(dep / 0.45);
       for (let i = 0; i < 2 * (nu + nv); i++) {
@@ -2334,22 +2501,25 @@
         if (hit(p) || !bare(p)) return false;
       }
       homes.add(h);
-      const k = L.rect(q, w, dep, ang), [roof, shade] = roofOf(q, w, dep, ang, k, f);
+      const [roof, shade] = roofOf(q, w, dep, ang, k, f);
       houseD += L.pathOf(k, true, f);
       roofD += roof;
       shadeD += shade;
       return true;
     };
-    // Houses along both sides of a street (or a yard, a square), each as big as there's room for.
-    const front = (st, half, outsideOK) => {
+    // Houses along both sides of a street (or a yard, a square), each as big as there's room for:
+    // wall to wall in the middle of town, with an alley here and there, and further apart towards
+    // its edge. Behind them is a second row, of smaller ones with yards between (back).
+    const front = (st, half, outsideOK, back) => {
       const pts = L.resample(st, 0.15, false), cum = L.cum(pts), len = cum[cum.length - 1];
       for (const side of [-1, 1]) {
         let u = rnd() * 0.6;
         while (u < len - 0.3) {
-          const w = sp * (0.6 + rnd() * 0.4), dep = sp * (0.7 + rnd() * 0.32), gap = 0.03 + rnd() * 0.08, roll = rnd();
+          const w = sp * (back ? 0.4 + rnd() * 0.34 : 0.56 + rnd() * 0.4), dep = sp * (back ? 0.45 + rnd() * 0.25 : 0.78 + rnd() * 0.22), roll = rnd(), spread = rnd();
           const i = Math.min(pts.length - 1, L.idxAt(cum, u + w / 2)), p = pts[i], pa = pts[Math.max(0, i - 2)], pb = pts[Math.min(pts.length - 1, i + 2)];
-          const ang = Math.atan2(pb[1] - pa[1], pb[0] - pa[0]);
-          const at = (dp) => { const off = half + 0.07 + dp / 2; return [p[0] - Math.sin(ang) * side * off, p[1] + Math.cos(ang) * side * off]; };
+          const ang = Math.atan2(pb[1] - pa[1], pb[0] - pa[0]), loose = L.smooth(r * 0.45, r, far(p));
+          const gap = back ? sp * (0.12 + spread * 0.6) : 0.035 + (spread < 0.1 ? sp * 0.3 : spread * loose * sp * 0.28);
+          const at = (dp) => { const off = half + 0.07 + (back ? sp * 1.1 : 0) + dp / 2; return [p[0] - Math.sin(ang) * side * off, p[1] + Math.cos(ang) * side * off]; };
           const q = at(dep), dc = far(q);
           let pr = dens;
           if (wall && !inWall(q)) pr = outsideOK ? dens * 0.8 * (1 - L.smooth(r, r * 1.7, dc)) : 0;
@@ -2362,6 +2532,7 @@
     roadsL.concat(uStreets, cityStreets).forEach((st) => front(st, 0.31, true));
     narrow().forEach((ln) => front(ln, 0.18, false));
     yards.forEach((y) => front(ringOf(y.ring), 0.03, false));
+    if (wall) { mainSt.forEach((st) => front(st, 0.31, false, true)); lanes.forEach((ln) => front(ln, 0.18, false, true)); }
     // The blocks between the streets fill with houses lined up with the nearest street.
     const orient = (p) => {
       let best = 3.2, ang = null;
@@ -2383,7 +2554,7 @@
       for (let gx = fx0; gx <= fx1; gx += sp2) {
         const j1 = rnd(), j2 = rnd(), j3 = rnd(), j4 = rnd();
         const q = [c[0] + gx + (j1 - 0.5) * sp2 * 0.22, c[1] + gy + (j2 - 0.5) * sp2 * 0.22];
-        if (j4 > (wall ? keepIn : keepIn * L.smooth(r * 1.1, r * 0.35, L.dist(q, c)))) continue;
+        if (j4 > (wall ? keepIn * 0.45 : keepIn * L.smooth(r * 1.1, r * 0.35, L.dist(q, c)))) continue;
         if (lay && !inWall(q)) continue;
         const o = orient(q);
         const hw = sp * (0.65 + j3 * 0.3), hd = sp * (0.6 + j1 * 0.3), ha = o === null ? baseAng + (j2 - 0.5) * 0.3 : o;
@@ -2461,16 +2632,19 @@
       labels.push({ type: 'road', id, text: 'to ' + ot.sh.name, at: spots[0].at, rot: spots[0].rot, spots });
     });
     const draw = (arr, closed) => arr.map((x) => L.pathOf(x, closed, f)).join('');
+    // The bridges, wherever a road, a street or a lane goes over water.
+    const bridges = mainSt.map((st) => [st, 0.31]).concat(lanes.map((ln) => [ln, 0.18])).flatMap(([st, half]) => { const line = L.resample(st, 0.2, false); return over(line, (p) => !onLand(p) || wet(p, 0)).flatMap((x) => parapets(line, x, half)).flatMap((side) => pieces(side, false, (p) => { const q = net.near(p, 0.4, st); return !!q && (q.d < 0.26 || !lanes.includes(q.id)); }, 0.12)); }).filter((side) => side.length > 3);
     const middleRing = Array.from({ length: 40 }, (_, i) => [mk[0] + Math.cos(i * Math.PI / 20) * (mr + 0.05), mk[1] + Math.sin(i * Math.PI / 20) * (mr + 0.05)]);
     return {
       ways: { streets: uStreets, lanes, open: places.concat(gardens, grounds.map((g) => g.pts), [middleRing]).map((pts) => ({ pts, bb: L.bbox(pts) })) },
       labels,
+      bridges, bridgeD: draw(bridges, false), piers: lay ? lay.piers : [], tracks, trackD: draw(tracks, false),
       wallD: draw(wallP, false), fenceD: draw(fences, false), towerD: towers.map((q) => L.circ(q, 0.36, f)).concat(posts.map((q) => L.circ(q, 0.2, f))).join(''),
-      laneD: draw(lay ? lanes.concat(lay.piers) : lanes, false), ustreetD: draw(uStreets, false), canalD: draw(canals, false),
+      laneD: draw(lay ? lanes.concat(lay.piers) : lanes, false), ustreetD: draw(uStreets, false), canalD: draw(canals, false), canalInD: draw(mouths, false),
       plazaD: L.circ(mk, mr, f) + draw(places, true), groundsD: draw(grounds.map((g) => g.pts), true),
       gardenD: draw(gardens, true) + great.map((o) => o.green).join(''), groveD: trees.map((t) => t[0]).join(''), groveShadeD: trees.map((t) => t[1]).join(''), houseD, roofD, shadeD,
       greatD: great.map((o) => o.solid).join(''), greatInkD: great.map((o) => o.ink).join(''), greatShadeD: great.map((o) => o.shade).join(''),
-      halls: great.map((o) => L.bbox(o.ring)),
+      halls: great.map((o) => L.bbox(o.ring)), stands: great.map((o) => ({ type: o.type, at: L.centroid(o.ring) })),
       districtD: W.districts.filter((g) => g.sh.town === tw.id).flatMap((g) => g.front).map((q) => L.pathOf(q, false, f)).join('')
     };
   }
@@ -2514,19 +2688,21 @@
   }
 
   // A city's streets and great buildings, all inside its outline (field, from cityField). roads
-  // are those that come in already, wet(p, pad) says where there's water, mine are the squares,
-  // gardens and buildings you drew, and mr is how big the place in the middle is. { avenues (from
-  // the middle to its other gates), rings (round the old town), streets (between its wards), lanes
+  // are those that come in already, onLand(p) and wet(p, pad) say where there's water, rivers are
+  // those that go through it (and its canals), mine are the squares, gardens and buildings you
+  // drew, and mr is how big the place in the middle is. { avenues (from the middle to its other
+  // gates), doors (those gates: [{ at, st (its avenue) }]), rings (round the old town), quays and
+  // paths (the streets, and the lanes, along the water), streets (between its wards), lanes
   // (between its blocks), inner (along the inside of the wall), great (its great buildings: [what
   // each is, the box it stands in]), parks, piers }.
-  function layCity(tw, W, field, roads, wet, mine, mr) {
-    const { c, r, bb } = tw, { depth, deepest } = field, a = amountOf(tw.sh), rnd = L.rng((seedOf(tw.sh) ^ 0x3c6ef372) >>> 0), onLand = W.ctx.onLand;
+  function layCity(tw, W, field, roads, { onLand, wet, rivers }, mine, mr) {
+    const { c, r, bb } = tw, { depth, deepest } = field, a = amountOf(tw.sh), rnd = L.rng((seedOf(tw.sh) ^ 0x3c6ef372) >>> 0);
     const big = L.clamp(r / 21, 1, 1.9), size = L.lerp(7.6, 5.6, a) * big; // (as in houseIn)
     const ringsAt = (deep, eps) => L.contours(field.D, field.g, deep).filter(([, area]) => Math.abs(area) > 14).map(([pts]) => L.straight(pts, eps, 0.5, true));
     const inner = ringsAt(1.5, field.g.step * 0.9), rings = deepest > 9 ? ringsAt(deepest * 0.5, bendOf(Math.PI * r * r) * 0.8) : [];
-    // Gates: where roads come in, one between it and each city next to it, and as many more as a
-    // city its size has, spread out. An avenue runs straight to each, or turns once on the way.
-    const ways = [], want = L.clamp(Math.round(2 + r / 5), 3, 9), avenues = [], shared = tw.shared || [];
+    // Gates: where roads come in, one between it and each city next to it, and one more wherever
+    // it would be a long way round without any. An avenue runs to each, straight or with one bend.
+    const ways = [], most = L.clamp(Math.round(2 + r / 9), 3, 6), avenues = [], doors = [], shared = tw.shared || [];
     for (const st of roads) for (let i = 1; i < st.length; i++) if (depth(st[i - 1]) > 0 !== depth(st[i]) > 0) ways.push(Math.atan2(st[i][1] - c[1], st[i][0] - c[0]));
     for (const x of shared) {
       const cum = L.cum(x.pts), long = cum[cum.length - 1], i = L.idxAt(cum, long / 2), at = x.pts[i], far = L.dist(c, at);
@@ -2534,23 +2710,51 @@
       const pts = L.resample([c, [L.lerp(c[0], at[0], 1 + 0.4 / far), L.lerp(c[1], at[1], 1 + 0.4 / far)]], 0.5, false);
       if (pts.every(onLand)) { avenues.push(pts); ways.push(Math.atan2(at[1] - c[1], at[0] - c[0])); }
     }
-    for (let i = 0, from = rnd() * 6.283; i < 40 && ways.length < want; i++) {
-      const th = from + i * 2.39996, th2 = th + (rnd() - 0.5) * 0.7, turnAt = r * (0.3 + rnd() * 0.35);
-      if (ways.some((o) => Math.cos(o - th) > Math.cos(6.283 / want * 0.6))) continue;
-      const pts = [c.slice()], bent = [c[0] + Math.cos(th) * turnAt, c[1] + Math.sin(th) * turnAt];
+    for (let i = 0, none = []; i < 16 && ways.length < most; i++) {
+      const all = ways.concat(none), gap = all.length ? widest(all) : { wide: 6.283, at: rnd() * 6.283 };
+      if (gap.wide < 1.7) break;
+      const th = gap.at + (rnd() - 0.5) * 0.45, th2 = th + (rnd() - 0.5) * 0.7, turnAt = r * (0.3 + rnd() * 0.35);
+      const line = [c.slice()], bent = [c[0] + Math.cos(th) * turnAt, c[1] + Math.sin(th) * turnAt];
       for (let u = 0.5; u < r * 5; u += 0.5) {
         const p = u <= turnAt ? [c[0] + Math.cos(th) * u, c[1] + Math.sin(th) * u] : [bent[0] + Math.cos(th2) * (u - turnAt), bent[1] + Math.sin(th2) * (u - turnAt)];
         if (!onLand(p)) break;
-        pts.push(p);
-        if (depth(p) < -0.1) break; // (just through the gate)
+        line.push(p);
+        if (depth(p) < -0.1) break; // (just outside the wall)
       }
-      if (pts.length < 8 || shared.some((x) => L.lineDist(pts[pts.length - 1], x.pts) < 2)) continue;
+      let pts = line.length > 8 ? L.resample(L.chaikin(L.chaikin([line[0], line[Math.min(line.length >> 1, Math.round(turnAt / 0.5))], line[line.length - 1]])), 0.5, false) : line, end = pts[pts.length - 1];
+      if (pts.length < 8 || !pts.every(onLand) || shared.some((x) => L.lineDist(end, x.pts) < 2) || over(pts, (p) => wet(p, 0)).some((x) => x.long > 4 * big)) { none.push(th); continue; }
       ways.push(th);
+      if (depth(end) < 0) {
+        let k = pts.length - 1;
+        while (k > 1 && !L.inPoly(pts[k - 1], tw.ring)) k--;
+        const at = tw.ring.reduce((m, q, i) => m || L.segX(pts[k - 1], pts[k], q, tw.ring[(i + 1) % tw.ring.length]), null) || pts[k];
+        doors.push({ at, st: pts });
+        const cum = L.cum(pts.slice(0, k).concat([at])), to = L.idxAt(cum, cum[k] - 0.36), t = (cum[k] - 0.36 - cum[to - 1]) / (cum[to] - cum[to - 1] || 1), A = pts[to - 1], B = to === k ? at : pts[to];
+        pts = pts.slice(0, to).concat([[L.lerp(A[0], B[0], t), L.lerp(A[1], B[1], t)]]);
+      }
       avenues.push(pts);
     }
+    // The streets along the water: on both banks of a river (a lane, by a small one), and along the
+    // shore of a lake or the sea.
+    const quays = [], paths = [], shores = [];
+    for (const rv of rivers) {
+      const pts = [], half = [];
+      rv.pts.forEach((p, i) => { const b = rv.pts[i + 1], n = b ? Math.max(1, Math.ceil(L.dist(p, b) / 0.4)) : 1; for (let k = 0; k < n; k++) { pts.push(b ? [L.lerp(p[0], b[0], k / n), L.lerp(p[1], b[1], k / n)] : p); half.push(b ? L.lerp(rv.half[i], rv.half[i + 1], k / n) : rv.half[i]); } });
+      const broad = half.reduce((s, v) => s + v, 0) / half.length > 0.62, off = broad ? 0.58 : 0.4;
+      for (const side of [1, -1]) (broad ? quays : paths).push(alongside(pts, side, (i) => half[i] + off, (p) => offWater(p, rv) > off * 0.94, broad ? 0.16 : 0.1));
+    }
+    for (const g of W.lands.concat(W.lakes)) if (boxesMeet(bb, g.bb, 0)) for (const line of pieces(g.poly, true, (p) => depth(p) < 0)) {
+      const pts = L.resample(line, 0.5, false), land = [0, 0];
+      pts.forEach((p, i) => { const [x, y] = wayAt(pts, i, 2); [1, -1].forEach((s, k) => { land[k] += onLand([p[0] + y * s * 0.8, p[1] - x * s * 0.8]) ? 1 : 0; }); });
+      if (pts.length < 6 || Math.abs(land[0] - land[1]) < pts.length * 0.3) continue; // (where another land lies over it, it's no shore)
+      const side = land[0] > land[1] ? 1 : -1;
+      shores.push({ pts, side: -side });
+      quays.push(alongside(pts, side, () => 0.62, (p) => onLand(p) && L.lineDist(p, pts) > 0.58, 0.18));
+    }
+    for (const list of [quays, paths]) for (let i = list.length - 1; i >= 0; i--) if (list[i].length < 2) list.splice(i, 1);
     // (about how far a point is from the wider streets)
     const { g } = field, wide = new Uint8Array(g.nx * g.ny), place = (p) => { const i = Math.round((p[0] - g.x0) / g.step), j = Math.round((p[1] - g.y0) / g.step); return i >= 0 && j >= 0 && i < g.nx && j < g.ny ? j * g.nx + i : -1; };
-    for (const st of roads.concat(avenues, rings)) for (const p of L.resample(st, g.step * 0.7, false)) { const k = place(p); if (k >= 0) wide[k] = 1; }
+    for (const st of roads.concat(avenues, rings, quays, paths)) for (const p of L.resample(st, g.step * 0.7, false)) { const k = place(p); if (k >= 0) wide[k] = 1; }
     const wideD = L.distance(wide, g.nx, g.ny), offMain = (p) => { const k = place(p); return k < 0 || wide[k] ? 0 : wideD[k] * g.step; };
     // Blocks: loose rows of points, evened out once, each with the ground that's nearest to it.
     let points = [];
@@ -2576,8 +2780,8 @@
       if (run.length < 2 || offMain(run[run.length >> 1]) < 0.8 * big) return;
       (ward[i] === ward[j] ? lanes : streets).push([run[0], run[run.length - 1]]);
     }));
-    // Some blocks are gardens, or given to one great building: a castle near the middle, temples,
-    // and the rest of what a city has.
+    // Some blocks are gardens, or given to one great building: a castle by the wall, temples, and the
+    // rest of what a city has, each where it belongs (near, in places.js).
     // (m is where there's most room in a block, clear of the wider streets that cross it, and
     // room how far it is from there to the nearest edge)
     const spare = cells.map(({ pts }) => {
@@ -2593,14 +2797,25 @@
       const v = (u - (u < 12 ? 0.6 : 1.1)) / 12 * by;
       return [L.lerp(b.m[0], p[0], v), L.lerp(b.m[1], p[1], v)];
     }), true);
-    const taken = [], take = (from, to) => {
-      const i0 = Math.floor(spare.length * from), i1 = Math.max(i0 + 1, Math.ceil(spare.length * to));
-      for (let t = 0; t < 8; t++) {
-        const b = spare[i0 + Math.floor(rnd() * (i1 - i0))];
-        if (b && !taken.some((o) => L.dist(o.m, b.m) < size * 1.5)) { taken.push(b); return Object.assign(b, { w: b.room * 2.3 }); }
+    // (the best of them for what's to go there, more or less: by(b) is how far it is from where that
+    // belongs, in blocks)
+    const taken = [], take = (by, roomy) => {
+      let best = null, least = Infinity;
+      for (const b of spare) {
+        const cost = by(b) + rnd() * 0.9 - b.room / size * (roomy ? 1.6 : 0.6);
+        if (cost < least && !taken.some((o) => L.dist(o.m, b.m) < size * 1.5)) { least = cost; best = b; }
       }
-      return null;
+      if (best) taken.push(best);
+      return best;
     };
+    const gates = doors.map((o) => o.at).concat(roads.flatMap((st) => st.filter((p, i) => i && depth(p) > 0 !== depth(st[i - 1]) > 0)));
+    const toWater = (p) => Math.min(shores.length ? W.ctx.shore(p) : 1e3, ...rivers.map((rv) => offWater(p, rv)));
+    const BY = {
+      wall: (b) => Math.max(0, depth(b.m) - b.room - 1.5) / size, middle: (b) => L.dist(b.m, c) / size * 0.6, edge: (b) => (1 - L.dist(b.m, c) / r) * 2,
+      gate: (b) => Math.min(6, ...gates.map((p) => L.dist(p, b.m))) / size, water: (b) => Math.min(4, Math.max(0, toWater(b.m) - b.room) / size), any: () => rnd() * 2
+    };
+    // (with no water, what belongs by it goes by a gate)
+    const placeFor = (type) => (BUILDINGS[type].near === 'water' && toWater(c) > r * 2 ? BY.gate : BY[BUILDINGS[type].near] || BY.any);
     const parks = [], great = [];
     const along = (b) => { let best = 0, ang = 0; b.pts.forEach((A, k) => { const B = b.pts[(k + 1) % b.pts.length], d = L.dist(A, B); if (d > best) { best = d; ang = Math.atan2(B[1] - A[1], B[0] - A[0]); } }); return ang; };
     const build = (type) => (b) => {
@@ -2609,30 +2824,25 @@
     };
     // (but not another of what you've drawn there: only temples and gardens are in twos)
     const has = (type) => W.buildings.some((b) => b.sh.town === tw.id && (b.type === type || (type === 'castle' && b.type === 'palace')));
-    const each = (n, a0, a1, fn) => { for (let i = 0; i < n; i++) { const b = take(a0, a1); if (b) fn(b); } };
-    if (heartIn(tw) !== 'castle' && !has('castle')) each(1, 0, 0.12, build('castle'));
-    each(1 + Math.floor(r / 22), 0.1, 0.7, build('temple'));
-    const green = (n) => each(n, 0.3, 1, (b) => parks.push(plot(b, 1))), greens = Math.min(6, Math.floor(r / 7));
+    const put = (type, by) => { const b = take(by || placeFor(type), type === 'castle' || type === 'arena'); if (b) build(type)(b); };
+    if (heartIn(tw) !== 'castle' && !has('castle')) put('castle');
+    for (let i = 0; i < 1 + Math.floor(r / 22); i++) put('temple', i ? BY.any : null);
+    const green = (n) => { for (let i = 0; i < n; i++) { const b = take((o) => BY.any() + (L.dist(o.m, c) < r * 0.35 ? 2 : 0), true); if (b) parks.push(plot(b, 1)); } }, greens = Math.min(6, Math.floor(r / 7));
     green(Math.ceil(greens / 3));
     const more = ['academy', 'market', 'barracks', 'baths', 'library', 'theatre', 'guild', 'warehouse', 'infirmary', 'arena', 'prison'].filter((type) => !has(type));
     for (let i = more.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [more[i], more[j]] = [more[j], more[i]]; }
-    more.slice(0, L.clamp(Math.floor(r / 5), 1, 8)).forEach((type) => each(1, 0.15, 0.95, build(type)));
+    more.slice(0, L.clamp(Math.floor(r / 5), 1, 8)).forEach((type) => put(type));
     green(greens - Math.ceil(greens / 3));
-    // A harbour, where it comes down to the water: piers all along the shore.
-    const piers = [];
-    for (const g of W.lands.concat(W.lakes)) {
-      if (!boxesMeet(bb, g.bb, 0)) continue;
-      const shore = g.poly.map((p, i) => [p, g.poly[(i + 1) % g.poly.length]]).filter(([p, q]) => L.inBB(p, bb, 0) && L.dist(p, q) > 0.05 && depth(p) > 0.8);
-      let last = null;
-      for (const [p, q] of shore) {
-        if (last && L.dist(last, p) < 3.2) continue;
-        const l = L.dist(p, q), nx = (q[1] - p[1]) / l, ny = (p[0] - q[0]) / l, long = 1.5 + rnd() * 1.3, side = [1, -1].find((d) => [0.5, 1, long + 0.4].every((u) => !onLand([p[0] + nx * d * u, p[1] + ny * d * u])));
-        if (!side || roads.concat(avenues).some((st) => [0.4, 0.7, 1].some((u) => L.lineDist([p[0] + nx * side * long * u, p[1] + ny * side * long * u], st) < 0.9))) continue;
-        last = p;
-        if (rnd() < 0.82) piers.push([[p[0] - nx * side * 0.5, p[1] - ny * side * 0.5], [p[0] + nx * side * long, p[1] + ny * side * long]]);
-      }
-    }
-    return { avenues, rings, streets, lanes, inner, great, parks, piers };
+    // A harbour, where it comes down to the water: near the middle of the city, and by a street that
+    // comes down to it.
+    const main = roads.concat(avenues), mainBy = web();
+    main.forEach((st) => mainBy.put(st, st));
+    const piers = shores.length ? harbour(shores, {
+      cost: (p) => L.dist(p, c) / r * 12 + Math.min(10, ...main.map((st) => Math.abs(L.lineDist(p, st) - 3 * big))),
+      fits: (p, [x, y]) => depth(p) > -1 && depth([p[0] - x * 2.6, p[1] - y * 2.6]) > 1.6, open: (p) => !onLand(p) && !mainBy.near(p, 0.8) && !mine.some((q) => L.lineDist(p, q, true) < 0.8),
+      many: 1 + (r > 24 ? 1 : 0) + (r > 40 ? 1 : 0), big: Math.sqrt(big), rnd
+    }) : [];
+    return { avenues, doors, rings, quays, paths, streets, lanes, inner, great, parks, piers };
   }
 
   /* ---------- Roads, for travellers ---------- */
